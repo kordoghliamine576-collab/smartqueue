@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartQueue — Connexion</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="login">
+  <header class="topbar">
+    <span class="brand">SmartQueue</span>
+  </header>
+  <main class="narrow">
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab active" data-tab="login" role="tab">Connexion</button>
+      <button type="button" class="tab" data-tab="register" role="tab">Créer un compte</button>
+    </div>
+
+    <form id="login-form" class="card" autocomplete="on">
+      <h1>Connexion</h1>
+      <label>E-mail
+        <input type="email" name="email" required maxlength="254" autocomplete="username">
+      </label>
+      <label>Mot de passe
+        <input type="password" name="password" required maxlength="128" autocomplete="current-password">
+      </label>
+      <button type="submit" class="primary">Se connecter</button>
+      <p class="error" id="login-error" role="alert"></p>
+    </form>
+
+    <form id="register-form" class="card hidden" autocomplete="on">
+      <h1>Créer un compte</h1>
+      <label>E-mail
+        <input type="email" name="email" required maxlength="254" autocomplete="username">
+      </label>
+      <label>Mot de passe (8 caractères minimum)
+        <input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password">
+      </label>
+      <fieldset>
+        <legend>Type de compte</legend>
+        <label class="inline"><input type="radio" name="role" value="client" checked> Client</label>
+        <label class="inline"><input type="radio" name="role" value="service"> Service (guichet)</label>
+      </fieldset>
+      <label id="code-field" class="hidden">Code d'activation du service
+        <input type="password" name="activation_code" maxlength="128" autocomplete="off">
+      </label>
+      <button type="submit" class="primary">Créer le compte</button>
+      <p class="error" id="register-error" role="alert"></p>
+    </form>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

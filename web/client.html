@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartQueue — Client</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="client">
+  <header class="topbar">
+    <span class="brand">SmartQueue</span>
+    <span class="who"><span id="who"></span>
+      <span id="live" class="live off" title="Mises à jour en direct">●</span>
+      <button type="button" id="logout" class="link">Déconnexion</button></span>
+  </header>
+  <main>
+    <div id="alert" class="alert hidden" role="alert" aria-live="assertive">
+      <span id="alert-text"></span>
+      <button type="button" id="alert-close" class="link">OK</button>
+    </div>
+
+    <section>
+      <h2>Mes tickets</h2>
+      <p id="no-ticket" class="muted">Vous n'avez aucun ticket en cours.</p>
+      <div id="tickets" class="ticket-grid"></div>
+    </section>
+
+    <section class="card">
+      <h2>Prendre un ticket</h2>
+      <form id="take-form" class="row">
+        <select id="service-select" required aria-label="Service"></select>
+        <button type="submit" class="primary">Prendre un ticket</button>
+      </form>
+      <p class="error" id="take-error" role="alert"></p>
+      <p class="muted small">Gardez cette page ouverte pour recevoir les alertes.</p>
+    </section>
+  </main>
+  <template id="ticket-tpl">
+    <article class="ticket">
+      <div class="ticket-service"></div>
+      <div class="ticket-number"></div>
+      <div class="ticket-status"></div>
+      <dl class="ticket-stats">
+        <div><dt>Position</dt><dd class="t-position"></dd></div>
+        <div><dt>Devant vous</dt><dd class="t-ahead"></dd></div>
+        <div><dt>Attente estimée</dt><dd class="t-wait"></dd></div>
+      </dl>
+      <button type="button" class="danger t-cancel">Annuler le ticket</button>
+      <button type="button" class="link t-dismiss hidden">Retirer</button>
+    </article>
+  </template>
+  <script src="app.js"></script>
+</body>
+</html>

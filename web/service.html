@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartQueue — Service</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="service">
+  <header class="topbar">
+    <span class="brand">SmartQueue</span>
+    <span class="who"><span id="who"></span>
+      <span id="live" class="live off" title="Mises à jour en direct">●</span>
+      <button type="button" id="logout" class="link">Déconnexion</button></span>
+  </header>
+  <main>
+    <section id="setup" class="card hidden">
+      <h2>Nommer votre service</h2>
+      <form id="name-form" class="row">
+        <input type="text" id="service-name" required maxlength="100"
+               placeholder="ex. Clinique — Consultations" aria-label="Nom du service">
+        <button type="submit" class="primary">Enregistrer</button>
+      </form>
+      <p class="error" id="name-error" role="alert"></p>
+    </section>
+
+    <div id="dashboard" class="hidden">
+      <div class="dash-head">
+        <h1 id="title"></h1>
+        <button type="button" id="rename" class="link">Renommer</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><span id="stat-waiting">0</span><small>en attente</small></div>
+        <div class="stat"><span id="stat-avg">5</span><small>min / client (moyenne)</small></div>
+        <div class="stat"><span id="stat-last">0</span><small>dernier n° distribué</small></div>
+      </div>
+
+      <section class="card counter">
+        <h2>Guichet</h2>
+        <div id="current-empty" class="muted">Aucun client au guichet.</div>
+        <div id="current" class="hidden">
+          <div class="ticket-number" id="current-number"></div>
+          <div class="ticket-status" id="current-status"></div>
+        </div>
+        <div class="actions">
+          <button type="button" id="btn-next" class="primary">Appeler le suivant</button>
+          <button type="button" id="btn-start">Commencer</button>
+          <button type="button" id="btn-done">Terminer</button>
+          <button type="button" id="btn-absent" class="danger">Absent</button>
+        </div>
+        <p class="error" id="action-error" role="alert"></p>
+      </section>
+
+      <div class="two-col">
+        <section class="card">
+          <h2>File d'attente</h2>
+          <table>
+            <thead><tr><th>Position</th><th>N°</th><th>Arrivé à</th><th>Attente est.</th></tr></thead>
+            <tbody id="queue-body"></tbody>
+          </table>
+          <p id="queue-empty" class="muted">Personne en attente.</p>
+        </section>
+        <section class="card">
+          <h2>Historique</h2>
+          <table>
+            <thead><tr><th>N°</th><th>Statut</th><th>Heure</th></tr></thead>
+            <tbody id="history-body"></tbody>
+          </table>
+          <p id="history-empty" class="muted">Aucun ticket traité.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
