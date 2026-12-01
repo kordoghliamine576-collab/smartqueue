@@ -18,11 +18,12 @@ TP_CFLAGS = -std=gnu99 $(OPT) -g $(SAN) -w -DNO_SSL -DNO_CGI -DUSE_WEBSOCKET \
 LDFLAGS  = $(SAN)
 LDLIBS   = -lsqlite3 -lsodium -lpthread -ldl -lm
 
-CORE_OBJ = $(BUILD)/ticket.o $(BUILD)/queue.o $(BUILD)/db.o $(BUILD)/service.o
+CORE_OBJ = $(BUILD)/ticket.o $(BUILD)/queue.o $(BUILD)/search.o $(BUILD)/avl.o \
+           $(BUILD)/db.o $(BUILD)/service.o $(BUILD)/fileio.o
 APP_OBJ  = $(CORE_OBJ) $(BUILD)/auth.o $(BUILD)/notify.o $(BUILD)/routes.o \
            $(BUILD)/main.o $(BUILD)/civetweb.o $(BUILD)/cJSON.o
 BIN      = smartqueue
-TESTS    = $(BUILD)/test_queue $(BUILD)/test_db
+TESTS    = $(BUILD)/test_queue $(BUILD)/test_db $(BUILD)/test_fileio
 
 PYTHON  ?= python3
 VALGRIND = valgrind --leak-check=full --show-leak-kinds=definite,indirect \
@@ -58,15 +59,20 @@ $(BUILD)/cJSON.o: third_party/cjson/cJSON.c | $(BUILD)
 $(BUILD)/test_%.o: tests/test_%.c tests/test_util.h include/*.h | $(BUILD)
 	$(CC) $(CFLAGS) -Itests -c -o $@ $<
 
-$(BUILD)/test_queue: $(BUILD)/test_queue.o $(BUILD)/ticket.o $(BUILD)/queue.o
+$(BUILD)/test_queue: $(BUILD)/test_queue.o $(BUILD)/ticket.o $(BUILD)/queue.o \
+                     $(BUILD)/search.o $(BUILD)/avl.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 $(BUILD)/test_db: $(BUILD)/test_db.o $(CORE_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
+$(BUILD)/test_fileio: $(BUILD)/test_fileio.o $(BUILD)/fileio.o $(BUILD)/ticket.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
 unit: $(TESTS)
 	$(BUILD)/test_queue
 	$(BUILD)/test_db
+	$(BUILD)/test_fileio
 
 e2e: $(BIN)
 	$(PYTHON) tests/e2e.py --server ./$(BIN)
@@ -76,6 +82,7 @@ test: unit e2e
 valgrind: $(TESTS) $(BIN)
 	$(VALGRIND) $(BUILD)/test_queue
 	$(VALGRIND) $(BUILD)/test_db
+	$(VALGRIND) $(BUILD)/test_fileio
 	$(PYTHON) tests/e2e.py --server ./$(BIN) --wrapper "$(VALGRIND)"
 
 asan:

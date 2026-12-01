@@ -31,6 +31,9 @@ int svc_valid_name(const char *name);
 sq_err svc_upsert_service(Db *db, const User *u, const char *name, Service *out);
 sq_err svc_my_service(Db *db, const User *u, Service *out);
 sq_err svc_list_services(Db *db, const User *u, Service **out, size_t *n);
+/* Services whose name contains `query` (case-insensitive). free() */
+sq_err svc_search_services(Db *db, const User *u, const char *query,
+                           Service **out, size_t *n);
 sq_err svc_queue(Db *db, const User *u, int64_t service_id, QueueSnapshot *out);
 void   svc_queue_free(QueueSnapshot *q);
 sq_err svc_call_next(Db *db, const User *u, int64_t service_id, int64_t now,
@@ -38,6 +41,13 @@ sq_err svc_call_next(Db *db, const User *u, int64_t service_id, int64_t now,
 sq_err svc_start(Db *db, const User *u, int64_t ticket_id, int64_t now, Ticket *out);
 sq_err svc_done(Db *db, const User *u, int64_t ticket_id, int64_t now, Ticket *out);
 sq_err svc_absent(Db *db, const User *u, int64_t ticket_id, int64_t now, Ticket *out);
+
+/* Binary search of a ticket by its number (service owner only). */
+sq_err svc_find_by_number(Db *db, const User *u, int64_t service_id,
+                          int64_t number, ClientTicket *out);
+/* Every ticket of the service, sorted by number (for the CSV export). */
+sq_err svc_all_tickets(Db *db, const User *u, int64_t service_id,
+                       Service *svc, Ticket **out, size_t *n);
 
 /* Clients */
 sq_err svc_take_ticket(Db *db, const User *u, int64_t service_id, int64_t now,

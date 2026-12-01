@@ -407,6 +407,32 @@ tr.next-up .pos-badge { background: var(--gradient); color: #fff; }
 .filter:hover { border-color: var(--brand-1); color: var(--brand); }
 .filter.active { background: var(--gradient); color: #fff; border-color: transparent; }
 
+/* tools: number search, export, journal */
+.tools { margin-top: 1.5rem; }
+.search-num { flex: 1 1 180px; }
+.find-result {
+  display: flex; align-items: center; gap: 1.2rem; margin-top: 1rem; padding: 1rem 1.2rem;
+  border-radius: 14px; background: var(--brand-soft); animation: pop-in 0.35s ease both;
+}
+.find-result .ticket-number { font-size: 2.6rem; }
+.find-result p { margin: 0.35rem 0 0; }
+.export {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px dashed var(--border);
+}
+.export h3 { margin: 0 0 0.2rem; font-size: 1.05rem; }
+.export p { margin: 0; font-size: 0.9rem; }
+.journal { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow-y: auto; }
+.journal li {
+  position: relative; padding: 0.55rem 0 0.55rem 1.4rem; border-bottom: 1px solid var(--border);
+  font-size: 0.92rem; animation: rise 0.3s ease both;
+}
+.journal li::before {
+  content: ""; position: absolute; left: 0.2rem; top: 1rem; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--gradient);
+}
+.journal time { display: block; color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+
 /* ---------------- animations ---------------- */
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }

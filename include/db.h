@@ -70,6 +70,8 @@ sq_err db_tickets_active(Db *db, int64_t service_id, Ticket **out, size_t *n);
 /* Finished tickets (done, cancelled, absent), most recent first. free() */
 sq_err db_tickets_history(Db *db, int64_t service_id, int limit,
                           Ticket **out, size_t *n);
+/* Every ticket of a service sorted by number (for binary search). free() */
+sq_err db_tickets_all(Db *db, int64_t service_id, Ticket **out, size_t *n);
 /* Active tickets of a client, all services. free() */
 sq_err db_tickets_of_client(Db *db, int64_t client_id, Ticket **out, size_t *n);
 /* Conditional update: only applies if the current status is `from`

@@ -49,7 +49,7 @@ Then open <http://localhost:8080>. The server is stopped with Ctrl-C
 | Command | What it does |
 |---|---|
 | `make` | builds `./smartqueue` (`-Wall -Wextra -Werror -pedantic`, zero warnings) |
-| `make unit` | terminal tests of the queue/ticket logic and the database layer |
+| `make unit` | terminal tests of the queue/ticket logic, data structures, search algorithms, file I/O and the database layer |
 | `make e2e` | starts the real server on a temporary DB and runs the full API + WebSocket scenario |
 | `make test` | `unit` + `e2e` |
 | `make valgrind` | unit tests **and the live server** under Valgrind (fails on any error or leak) |
@@ -66,7 +66,23 @@ Then open <http://localhost:8080>. The server is stopped with Ctrl-C
 | `SERVICE_ACTIVATION_CODE` | *(unset)* | code required to create a **service** account. When unset, service sign-up is disabled. |
 | `COOKIE_SECURE` | `0` (`1` in the Docker image) | add `Secure` to the session cookie (only sent over HTTPS). Keep `1` in production. |
 | `TRUST_PROXY` | `0` (`1` in the Docker image) | behind a reverse proxy: take the client IP (for login throttling) from the last `X-Forwarded-For` entry |
+| `LOG_PATH` | `./smartqueue.log` (`/data/smartqueue.log` in Docker) | activity journal (one line per action); empty = disabled |
+| `CONFIG_PATH` | `./smartqueue.conf` | optional configuration file, see below |
 | `PWHASH_FAST` | `0` | **tests only**: minimal Argon2id cost so Valgrind runs stay fast |
+
+### Configuration file
+
+Instead of environment variables you can put the same settings in a file
+(`KEY = value`, one per line, `#` for comments). Copy the example:
+
+```bash
+cp smartqueue.conf.example smartqueue.conf
+```
+
+The server reads `./smartqueue.conf` at start-up (or the file named by
+`CONFIG_PATH`) and prints how many settings it loaded. A variable that is
+already set in the environment always wins over the file. If the file does
+not exist, the defaults are used.
 
 ## Usage guide (demo)
 
@@ -84,6 +100,9 @@ Then open <http://localhost:8080>. The server is stopped with Ctrl-C
    the current state:
    *Appeler le suivant* → *Commencer* → *Terminer*, or *Absent* if nobody
    shows up after being called.
+   The dashboard can also **find a ticket by number**, **export** the whole
+   history as a CSV file, and shows the **recent activity** read from the
+   journal file.
 5. **Alerts** – the client page shows a banner (with a sound/vibration when
    the browser allows it) when 2 people are ahead, then 1 (or "you are next"),
    then when it is their turn. Every call or cancellation updates all the
@@ -112,6 +131,10 @@ The session is an `HttpOnly; SameSite=Strict` cookie (`Secure` in production).
 | `POST /api/tickets/{id}/cancel` | client (owner) | cancel a waiting ticket |
 | `GET /api/services/{id}/queue` | service (owner) | queue, current ticket, history |
 | `POST /api/services/{id}/next` | service (owner) | call the next waiting ticket (FIFO) |
+| `GET /api/services?q=text` | logged in | services whose name contains `text` (case-insensitive) |
+| `GET /api/services/{id}/search?number=N` | service (owner) | find a ticket by its number (binary search) |
+| `GET /api/services/{id}/export.csv` | service (owner) | download every ticket of the service as CSV |
+| `GET /api/services/{id}/journal` | service (owner) | the 20 latest journal lines of the service |
 | `POST /api/tickets/{id}/start` · `/done` · `/absent` | service (owner) | counter workflow |
 | `WS /ws` | logged in | live updates: `ticket_update`, `alert`, `queue_update`, `services_changed` |
 
@@ -185,6 +208,17 @@ to wherever the disk is mounted. Using an external database server instead of
 SQLite would require replacing `src/db.c` (the rest of the code only talks to
 `db.h`). Do not put the SQLite file on a network file system.
 
+## Module requirements (programming course)
+
+| Requirement | Where |
+|---|---|
+| At least 2 data structures | linked-list FIFO queue `WaitQueue` (`src/queue.c`), AVL tree (`src/avl.c`), dynamic arrays (`src/db.c`, `src/notify.c`), circular buffer (`src/fileio.c`) |
+| Pointers and memory management | `malloc`/`realloc`/`free` with checked results, linked nodes, tree nodes, pointer-to-pointer unlinking, function pointers; Valgrind/ASan clean |
+| File input/output | config file (read), activity journal (append + read back), CSV export (write + read) in `src/fileio.c`; test dataset CSV (read) |
+| Search algorithms | linear, binary (dichotomic) and case-insensitive substring search in `src/search.c`; AVL tree search |
+
+Details, code excerpts and complexities: `docs/rapport.md`, section 5.
+
 ## Limitations
 
 * Alerts only reach a client **while the client page is open** (WebSocket).
@@ -240,9 +274,11 @@ Where the specification was open, the simplest option was chosen:
 ```
 Makefile  Dockerfile  docker-compose.yml  Caddyfile  schema.sql
 src/        main.c routes.c auth.c service.c ticket.c queue.c notify.c db.c
+            avl.c (AVL tree) search.c (search algorithms) fileio.c (files)
 include/    one header per module + common.h
 web/        login.html client.html service.html app.js style.css
-tests/      test_queue.c test_db.c e2e.py data/tickets_100.csv
+tests/      test_queue.c test_db.c test_fileio.c e2e.py data/tickets_100.csv
+smartqueue.conf.example
 scripts/    backup.sh
 docs/       rapport.md (architecture & assessment) test_report.md
 third_party/civetweb  third_party/cjson

@@ -63,6 +63,8 @@ class Client:
         conn.request(method, path, body=data, headers=headers)
         res = conn.getresponse()
         payload = res.read()
+        self.last_raw = payload
+        self.last_headers = {k.lower(): v for k, v in res.getheaders()}
         for k, v in res.getheaders():
             if k.lower() == "set-cookie" and v.startswith("sq_session="):
                 self.last_cookie = v
@@ -200,13 +202,15 @@ def free_port():
 
 
 class Server:
-    def __init__(self, binary, wrapper, db_path, port, log_path):
+    def __init__(self, binary, wrapper, db_path, port, log_path, journal_path):
         self.cmd = (shlex.split(wrapper) if wrapper else []) + [binary]
         self.env = dict(os.environ, PORT=str(port), DB_PATH=db_path,
                         WEB_ROOT=os.path.join(os.path.dirname(os.path.abspath(
                             __file__)), "..", "web"),
                         SERVICE_ACTIVATION_CODE=CODE, PWHASH_FAST="1",
-                        COOKIE_SECURE="0")
+                        COOKIE_SECURE="0", LOG_PATH=journal_path,
+                        CONFIG_PATH="")
+        self.journal_path = journal_path
         self.port = port
         self.log_path = log_path
         self.proc = None
@@ -491,6 +495,61 @@ def scenario(srv, port, db_path):
     st, js = c1.post(f"/api/services/{sid_a}/tickets")
     check(st == 200 and js["ticket"]["number"] == 5, "service A continues at 5")
 
+    section("search algorithms: services and ticket numbers")
+    st, js = c1.get("/api/services?q=clin")
+    check(st == 200 and [x["name"] for x in js["services"]] == ["Clinique A"],
+          "?q=clin -> Clinique A (substring, case-insensitive)")
+    st, js = c1.get("/api/services?q=BANQUE")
+    check([x["name"] for x in js["services"]] == ["Banque B"], "?q=BANQUE -> Banque B")
+    st, js = c1.get("/api/services?q=zzz")
+    check(st == 200 and js["services"] == [], "?q=zzz -> empty list")
+    st, js = c1.get("/api/services?q=")
+    check(len(js["services"]) == 2, "empty query -> every service")
+    st, js = svc_a.get(f"/api/services/{sid_a}/search?number=3")
+    check(st == 200 and js["ticket"]["status"] == "absent", "number 3 found: absent")
+    st, js = svc_a.get(f"/api/services/{sid_a}/search?number=5")
+    check(st == 200 and js["ticket"]["status"] == "waiting" and js["ticket"]["position"] == 1,
+          "number 5 found: waiting, position 1")
+    st, _ = svc_a.get(f"/api/services/{sid_a}/search?number=99")
+    check(st == 404, "unknown number -> 404")
+    st, _ = svc_a.get(f"/api/services/{sid_a}/search?number=abc")
+    check(st == 400, "non-numeric number -> 400")
+    st, _ = svc_a.get(f"/api/services/{sid_a}/search")
+    check(st == 400, "missing number -> 400")
+    st, _ = c1.get(f"/api/services/{sid_a}/search?number=1")
+    check(st == 403, "client cannot search a service's tickets")
+    st, _ = svc_b.get(f"/api/services/{sid_a}/search?number=1")
+    check(st == 403, "service B cannot search service A")
+
+    section("file I/O: CSV export and journal")
+    st, _ = svc_a.get(f"/api/services/{sid_a}/export.csv")
+    check(st == 200, "export.csv -> 200")
+    check(svc_a.last_headers.get("content-type", "").startswith("text/csv"), "CSV content type")
+    check("attachment" in svc_a.last_headers.get("content-disposition", ""), "CSV is a download")
+    csv_lines = svc_a.last_raw.decode("utf-8-sig").strip().split("\r\n")
+    check(csv_lines[0] == "service;numero;statut;libelle;cree_le;debut;fin;duree_min",
+          "CSV header")
+    check(len(csv_lines) == 6, f"CSV has 5 tickets ({len(csv_lines) - 1})")
+    check(csv_lines[1].startswith("Clinique A;1;done;Terminé;"), "CSV row 1")
+    check(csv_lines[2].startswith("Clinique A;2;cancelled;"), "CSV row 2")
+    st, _ = svc_b.get(f"/api/services/{sid_a}/export.csv")
+    check(st == 403, "service B cannot export service A")
+    st, _ = c1.get(f"/api/services/{sid_a}/export.csv")
+    check(st == 403, "client cannot export")
+    st, js = svc_a.get(f"/api/services/{sid_a}/journal")
+    entries = js.get("entries", [])
+    check(st == 200 and len(entries) > 5, f"journal entries read back ({len(entries)})")
+    check(entries and "export CSV" in entries[0], "newest entry first (the export)")
+    check(any("appelé au guichet" in e for e in entries), "journal has the calls")
+    check(all(f"| service={sid_a} |" in e for e in entries), "journal filtered to service A")
+    st, _ = svc_b.get(f"/api/services/{sid_a}/journal")
+    check(st == 403, "service B cannot read journal A")
+    with open(srv.journal_path, encoding="utf-8") as f:
+        log = f.read().splitlines()
+    check(any("serveur démarré" in line for line in log), "journal file written on disk")
+    check(any("échec de connexion" in line for line in log), "failed logins journaled")
+    check(not any("password" in line.lower() for line in log), "no password in the journal")
+
     section("EF-01 100 concurrent tickets over HTTP")
 
     def one(i):
@@ -530,6 +589,12 @@ def persistence(srv, port, state):
     st, js = c1.post(f"/api/services/{state['sid_a']}/tickets")
     check(st == 409, "active ticket persisted (still blocks a duplicate)")
 
+    section("file I/O: settings read from a config file")
+    _, st, _ = register(port, "svc-c@example.test", "service", CODE)
+    check(st == 403, "old code from the environment no longer accepted")
+    _, st, _ = register(port, "svc-c@example.test", "service", "code-from-config-file")
+    check(st == 200, "service sign-up with the code read from the config file")
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -540,8 +605,9 @@ def main():
     tmp = tempfile.mkdtemp(prefix="sq_e2e_")
     db_path = os.path.join(tmp, "e2e.db")
     log_path = os.path.join(tmp, "server.log")
+    journal_path = os.path.join(tmp, "journal.log")
     port = free_port()
-    srv = Server(args.server, args.wrapper, db_path, port, log_path)
+    srv = Server(args.server, args.wrapper, db_path, port, log_path, journal_path)
     codes = []
     t0 = time.time()
     try:
@@ -550,6 +616,12 @@ def main():
         codes.append(srv.stop())
         section("clean shutdown")
         check(codes[-1] == 0, f"server exit code {codes[-1]} (Valgrind errors => 99)")
+        # restart without the code in the environment: it comes from a file
+        conf = os.path.join(tmp, "smartqueue.conf")
+        with open(conf, "w", encoding="utf-8") as f:
+            f.write("# test configuration\nSERVICE_ACTIVATION_CODE = code-from-config-file\n")
+        srv.env.pop("SERVICE_ACTIVATION_CODE", None)
+        srv.env["CONFIG_PATH"] = conf
         srv.start()
         persistence(srv, port, state)
         codes.append(srv.stop())

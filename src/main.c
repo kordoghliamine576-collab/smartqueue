@@ -8,6 +8,11 @@
  *                            (service sign-up disabled when unset)
  *   COOKIE_SECURE            1 = session cookie only sent over HTTPS (default 0)
  *   TRUST_PROXY              1 = take the client IP from X-Forwarded-For
+ *   LOG_PATH                 activity journal file (default ./smartqueue.log,
+ *                            empty = disabled)
+ *   CONFIG_PATH              optional config file (default ./smartqueue.conf)
+ *                            with the same KEY = value settings; environment
+ *                            variables take precedence over the file
  *   PWHASH_FAST              1 = minimal Argon2id cost (tests only!)
  */
 #include <signal.h>
@@ -20,6 +25,7 @@
 #include "auth.h"
 #include "civetweb.h"
 #include "db.h"
+#include "fileio.h"
 #include "notify.h"
 #include "routes.h"
 
@@ -59,11 +65,22 @@ static int log_message(const struct mg_connection *conn, const char *message)
     return 1;
 }
 
+/* Loads the configuration file before anything reads the environment. */
+static void load_config(void)
+{
+    const char *explicit_path = getenv("CONFIG_PATH");
+    const char *path = (explicit_path && explicit_path[0]) ? explicit_path
+                                                           : "./smartqueue.conf";
+    int n = config_load(path);
+    if (n >= 0)
+        printf("config: %d setting(s) read from %s\n", n, path);
+    else if (explicit_path && explicit_path[0])
+        fprintf(stderr, "warning: cannot read CONFIG_PATH '%s'\n", path);
+}
+
 int main(void)
 {
-    const char *port = env_or("PORT", "8080");
-    const char *db_path = env_or("DB_PATH", "./smartqueue.db");
-    const char *web_root = env_or("WEB_ROOT", "./web");
+    const char *port, *db_path, *web_root, *log_path;
     struct stat st;
     struct mg_callbacks callbacks;
     struct mg_context *ctx;
@@ -71,8 +88,8 @@ int main(void)
     AppConfig cfg;
     Db *db;
     const char *options[] = {
-        "listening_ports", port,
-        "document_root", web_root,
+        "listening_ports", NULL,
+        "document_root", NULL,
         "index_files", "login.html",
         "enable_directory_listing", "no",
         "num_threads", "32",
@@ -95,6 +112,13 @@ int main(void)
     };
 
     setvbuf(stdout, NULL, _IOLBF, 0);
+    load_config();
+    port = env_or("PORT", "8080");
+    db_path = env_or("DB_PATH", "./smartqueue.db");
+    web_root = env_or("WEB_ROOT", "./web");
+    log_path = getenv("LOG_PATH") ? getenv("LOG_PATH") : "./smartqueue.log";
+    options[1] = port;
+    options[3] = web_root;
     if (!valid_port(port)) {
         fprintf(stderr, "invalid PORT '%s'\n", port);
         return 1;
@@ -109,6 +133,9 @@ int main(void)
     }
     db = db_open(db_path);
     if (db == NULL) return 1;
+    if (journal_open(log_path) != 0)
+        fprintf(stderr, "warning: cannot open journal '%s'; continuing without it\n",
+                log_path);
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.db = db;
@@ -133,14 +160,16 @@ int main(void)
     if (ctx == NULL) {
         fprintf(stderr, "cannot start the HTTP server on port %s\n", port);
         mg_exit_library();
+        journal_close();
         db_close(db);
         auth_shutdown();
         return 1;
     }
     routes_attach(ctx, &cfg);
     notify_attach(ctx, db);
-    printf("SmartQueue listening on http://0.0.0.0:%s (db: %s, web: %s)\n",
-           port, db_path, web_root);
+    printf("SmartQueue listening on http://0.0.0.0:%s (db: %s, web: %s, journal: %s)\n",
+           port, db_path, web_root, journal_path() ? journal_path() : "off");
+    journal_log(0, "serveur démarré sur le port %s", port);
 
     while (!g_stop) sleep(1);
 
@@ -148,6 +177,8 @@ int main(void)
     mg_stop(ctx);
     mg_exit_library();
     notify_shutdown();
+    journal_log(0, "serveur arrêté");
+    journal_close();
     db_close(db);
     auth_shutdown();
     return 0;

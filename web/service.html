@@ -19,6 +19,9 @@
     <symbol id="i-user-x" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 8l4 4M21 8l-4 4"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
     <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
     <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol>
   </svg>
 
@@ -111,6 +114,40 @@
             <tbody id="history-body"></tbody>
           </table>
           <p id="history-empty" class="empty-row"><svg class="icon"><use href="#i-inbox"/></svg>Aucun ticket traité.</p>
+        </section>
+      </div>
+
+      <div class="two-col tools">
+        <section class="card">
+          <div class="section-head"><h2>Rechercher un ticket</h2></div>
+          <form id="find-form" class="row">
+            <label class="search search-num">
+              <svg class="icon"><use href="#i-search"/></svg>
+              <input type="search" id="find-number" inputmode="numeric" pattern="[0-9]*" maxlength="9"
+                     placeholder="Numéro, ex. 12" aria-label="Numéro du ticket">
+            </label>
+            <button type="submit" class="btn btn-outline">Chercher</button>
+          </form>
+          <div id="find-result" class="find-result hidden" aria-live="polite">
+            <div class="ticket-number" id="find-num"></div>
+            <div>
+              <span class="chip" id="find-status"></span>
+              <p class="muted" id="find-detail"></p>
+            </div>
+          </div>
+          <p class="error" id="find-error" role="alert"></p>
+          <div class="export">
+            <div>
+              <h3>Exporter l'historique</h3>
+              <p class="muted">Tous les tickets du service au format CSV (Excel, LibreOffice).</p>
+            </div>
+            <a id="export-link" class="btn btn-primary" href="#" download><svg class="icon"><use href="#i-download"/></svg>Exporter CSV</a>
+          </div>
+        </section>
+        <section class="card">
+          <div class="section-head"><h2>Activité récente</h2><span class="chip chip-brand"><svg class="icon"><use href="#i-list"/></svg>journal</span></div>
+          <ol id="journal" class="journal"></ol>
+          <p id="journal-empty" class="empty-row"><svg class="icon"><use href="#i-inbox"/></svg>Aucune activité pour l'instant.</p>
         </section>
       </div>
     </div>

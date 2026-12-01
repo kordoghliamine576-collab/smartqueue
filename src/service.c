@@ -1,6 +1,8 @@
 /* service.c - business rules for services and tickets */
 #include "service.h"
 
+#include "search.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -75,6 +77,10 @@ sq_err svc_service_views(Db *db, int64_t service_id, ClientTicket **out, size_t 
     Ticket *active = NULL;
     size_t cnt = 0, i;
     ClientTicket *views;
+    WaitQueue q;
+    const WaitNode *node;
+    int pos;
+    long k;
     sq_err r;
 
     *out = NULL;
@@ -87,14 +93,28 @@ sq_err svc_service_views(Db *db, int64_t service_id, ClientTicket **out, size_t 
     if (cnt == 0) { free(active); return SQ_OK; }
 
     views = calloc(cnt, sizeof(*views));
-    if (views == NULL) { free(active); return SQ_ERR_INTERNAL; }
+    if (views == NULL || wq_build(&q, active, cnt) != 0) {
+        free(views);
+        free(active);
+        return SQ_ERR_INTERNAL;
+    }
     for (i = 0; i < cnt; i++) {
         views[i].ticket = active[i];
         memcpy(views[i].service_name, s.name, sizeof(views[i].service_name));
         views[i].average_duration = s.average_duration;
-        queue_compute_view(active, cnt, active[i].id, s.average_duration,
-                           &views[i].view);
+        views[i].view.alert = queue_alert_level(active[i].status, 0);
     }
+    /* One walk of the linked list gives every position; the matching slot
+     * of the number-sorted array is found by binary search. */
+    for (node = q.head, pos = 1; node != NULL; node = node->next, pos++) {
+        k = search_binary_by_number(active, cnt, node->ticket.number);
+        if (k < 0) continue;
+        views[k].view.position = pos;
+        views[k].view.ahead = pos - 1;
+        views[k].view.wait_minutes = queue_estimated_wait(pos - 1, s.average_duration);
+        views[k].view.alert = queue_alert_level(TS_WAITING, pos - 1);
+    }
+    wq_free(&q);
     free(active);
     *out = views;
     *n = cnt;
@@ -136,6 +156,31 @@ sq_err svc_list_services(Db *db, const User *u, Service **out, size_t *n)
 {
     if (u == NULL) return SQ_ERR_UNAUTHORIZED;
     return db_service_list(db, out, n);
+}
+
+sq_err svc_search_services(Db *db, const User *u, const char *query,
+                           Service **out, size_t *n)
+{
+    Service *all = NULL, *res;
+    size_t cnt = 0, found, i, *idx;
+    sq_err r;
+
+    *out = NULL;
+    *n = 0;
+    r = svc_list_services(db, u, &all, &cnt);
+    if (r != SQ_OK) return r;
+    if (cnt == 0) { free(all); return SQ_OK; }
+    idx = malloc(cnt * sizeof(*idx));
+    if (idx == NULL) { free(all); return SQ_ERR_INTERNAL; }
+    found = search_services(all, cnt, query, idx);
+    res = malloc((found ? found : 1) * sizeof(*res));
+    if (res == NULL) { free(idx); free(all); return SQ_ERR_INTERNAL; }
+    for (i = 0; i < found; i++) res[i] = all[idx[i]];
+    free(idx);
+    free(all);
+    *out = res;
+    *n = found;
+    return SQ_OK;
 }
 
 /* Loads the service and checks that `u` owns it. */
@@ -180,28 +225,70 @@ sq_err svc_call_next(Db *db, const User *u, int64_t service_id, int64_t now,
     Service s;
     Ticket *active = NULL;
     size_t n = 0;
-    long next;
+    WaitQueue q;
+    const Ticket *next;
     sq_err r;
 
     (void)now;
     db_lock(db);
     r = owned_service(db, u, service_id, &s);
     if (r == SQ_OK) r = db_tickets_active(db, service_id, &active, &n);
+    if (r == SQ_OK && queue_current(active, n) >= 0) r = SQ_ERR_CONFLICT;  /* counter busy */
+    if (r == SQ_OK && wq_build(&q, active, n) != 0) r = SQ_ERR_INTERNAL;
     if (r == SQ_OK) {
-        if (queue_current(active, n) >= 0) {
-            r = SQ_ERR_CONFLICT;                 /* counter busy */
-        } else if ((next = queue_next_fifo(active, n)) < 0) {
+        next = wq_front(&q);                     /* EF-02: head of the FIFO */
+        if (next == NULL) {
             r = SQ_ERR_NOT_FOUND;                /* nobody waiting */
         } else {
-            r = db_ticket_set_status(db, active[next].id, TS_WAITING, TS_CALLED, 0, 0);
+            r = db_ticket_set_status(db, next->id, TS_WAITING, TS_CALLED, 0, 0);
             if (r == SQ_OK) {
-                *out = active[next];
+                *out = *next;
                 out->status = TS_CALLED;
             }
         }
+        wq_free(&q);
     }
     db_unlock(db);
     free(active);
+    return r;
+}
+
+sq_err svc_all_tickets(Db *db, const User *u, int64_t service_id,
+                       Service *svc, Ticket **out, size_t *n)
+{
+    sq_err r;
+    *out = NULL;
+    *n = 0;
+    db_lock(db);
+    r = owned_service(db, u, service_id, svc);
+    if (r == SQ_OK) r = db_tickets_all(db, service_id, out, n);
+    db_unlock(db);
+    return r;
+}
+
+sq_err svc_find_by_number(Db *db, const User *u, int64_t service_id,
+                          int64_t number, ClientTicket *out)
+{
+    Service s;
+    Ticket *all = NULL;
+    size_t n = 0;
+    long k;
+    sq_err r;
+
+    r = svc_all_tickets(db, u, service_id, &s, &all, &n);
+    if (r != SQ_OK) return r;
+    k = search_binary_by_number(all, n, number);    /* O(log n) */
+    if (k < 0) {
+        r = SQ_ERR_NOT_FOUND;
+    } else {
+        memset(out, 0, sizeof(*out));
+        out->ticket = all[k];
+        memcpy(out->service_name, s.name, sizeof(out->service_name));
+        out->average_duration = s.average_duration;
+        /* all[] is sorted by number: same counting rule as for clients */
+        queue_compute_view(all, n, all[k].id, s.average_duration, &out->view);
+    }
+    free(all);
     return r;
 }
 

@@ -2,7 +2,11 @@
 #include <math.h>
 #include <string.h>
 
+#include <stdlib.h>
+
+#include "avl.h"
 #include "queue.h"
+#include "search.h"
 #include "test_util.h"
 
 static void make_queue(Ticket *t, size_t n)
@@ -166,6 +170,152 @@ static void test_average(void)
     CHECK(fabs(queue_new_average(4.0, 1, -3.0) - 2.0) < 1e-9);
 }
 
+/* ---------------- linked-list FIFO queue ---------------- */
+
+static Ticket tk(int64_t id, int64_t number, ticket_status st)
+{
+    Ticket t;
+    memset(&t, 0, sizeof(t));
+    t.id = id;
+    t.number = number;
+    t.status = st;
+    return t;
+}
+
+static void test_wait_queue(void)
+{
+    WaitQueue q;
+    Ticket t, arr[6];
+    int i;
+
+    wq_init(&q);
+    CHECK(q.size == 0 && wq_front(&q) == NULL);
+    CHECK(wq_dequeue(&q, &t) == -1);                 /* empty queue */
+    CHECK(wq_remove(&q, 1) == 0 && wq_position(&q, 1) == 0);
+
+    for (i = 1; i <= 5; i++) {
+        t = tk(100 + i, i, TS_WAITING);
+        CHECK(wq_enqueue(&q, &t) == 0);
+    }
+    CHECK(q.size == 5 && wq_front(&q)->number == 1 && q.tail->ticket.number == 5);
+    CHECK(wq_position(&q, 103) == 3);
+
+    /* remove in the middle, at the head and at the tail */
+    CHECK(wq_remove(&q, 103) == 1 && q.size == 4);
+    CHECK(wq_position(&q, 104) == 3);
+    CHECK(wq_remove(&q, 101) == 1 && wq_front(&q)->number == 2);
+    CHECK(wq_remove(&q, 105) == 1 && q.tail->ticket.number == 4);
+    CHECK(wq_remove(&q, 999) == 0);
+
+    /* FIFO order on dequeue */
+    CHECK(wq_dequeue(&q, &t) == 0 && t.number == 2);
+    CHECK(wq_dequeue(&q, &t) == 0 && t.number == 4);
+    CHECK(q.size == 0 && q.head == NULL && q.tail == NULL);
+    t = tk(200, 9, TS_WAITING);
+    CHECK(wq_enqueue(&q, &t) == 0 && q.head == q.tail);   /* reusable */
+    wq_free(&q);
+    CHECK(q.size == 0 && q.head == NULL);
+
+    /* sorted insertion + build from an unsorted array, non-waiting skipped */
+    arr[0] = tk(1, 7, TS_WAITING);
+    arr[1] = tk(2, 3, TS_WAITING);
+    arr[2] = tk(3, 5, TS_CANCELLED);
+    arr[3] = tk(4, 1, TS_CALLED);
+    arr[4] = tk(5, 9, TS_WAITING);
+    arr[5] = tk(6, 2, TS_WAITING);
+    CHECK(wq_build(&q, arr, 6) == 0);
+    CHECK(q.size == 4);
+    {
+        int64_t expected[] = { 2, 3, 7, 9 };
+        const WaitNode *node = q.head;
+        for (i = 0; i < 4 && node; i++, node = node->next)
+            CHECK(node->ticket.number == expected[i]);
+        CHECK(node == NULL && q.tail->ticket.number == 9);
+    }
+    wq_free(&q);
+}
+
+/* ---------------- AVL tree ---------------- */
+
+static int avl_check(const AvlNode *n, int64_t lo, int64_t hi)
+{
+    int hl, hr;
+    if (n == NULL) return 0;
+    if (n->key <= lo || n->key >= hi) return -1000;          /* BST order */
+    hl = avl_check(n->left, lo, n->key);
+    hr = avl_check(n->right, n->key, hi);
+    if (hl < 0 || hr < 0 || hl - hr > 1 || hr - hl > 1) return -1000;  /* AVL */
+    if (n->height != 1 + (hl > hr ? hl : hr)) return -1000;
+    return n->height;
+}
+
+static void test_avl(void)
+{
+    AvlTree t;
+    int i, *v, ok = 1;
+
+    avl_init(&t);
+    CHECK(avl_get(&t, 1) == NULL && avl_height(&t) == 0);
+    CHECK(avl_remove(&t, 1) == 0);
+    /* 1000 increasing keys: a plain BST would have height 1000 */
+    for (i = 1; i <= 1000; i++) if (avl_put(&t, i, i % 4) != 0) ok = 0;
+    CHECK(ok && t.size == 1000);
+    CHECK(avl_height(&t) <= 15);                 /* 1.44 * log2(1000) ~ 14.4 */
+    CHECK(avl_check(t.root, 0, 1001) > 0);
+    v = avl_get(&t, 777);
+    CHECK(v != NULL && *v == 777 % 4);
+    CHECK(avl_get(&t, 0) == NULL && avl_get(&t, 1001) == NULL);
+    CHECK(avl_put(&t, 777, 3) == 0 && *avl_get(&t, 777) == 3 && t.size == 1000);
+    /* remove every even key (leaf, one-child and two-children cases) */
+    for (i = 2; i <= 1000; i += 2) if (avl_remove(&t, i) != 1) ok = 0;
+    CHECK(ok && t.size == 500);
+    CHECK(avl_check(t.root, 0, 1001) > 0);
+    CHECK(avl_get(&t, 500) == NULL && avl_get(&t, 501) != NULL);
+    CHECK(avl_remove(&t, 500) == 0);
+    avl_free(&t);
+    CHECK(t.root == NULL && t.size == 0);
+    /* random-ish order */
+    for (i = 0; i < 500; i++) avl_put(&t, (i * 7919) % 1009, i);
+    CHECK(avl_check(t.root, -1, 1010) > 0 && t.size == 500);
+    avl_free(&t);
+}
+
+/* ---------------- search algorithms ---------------- */
+
+static void test_search(void)
+{
+    Ticket arr[50];
+    Service sv[4];
+    size_t idx[4];
+    int i, ok = 1;
+
+    for (i = 0; i < 50; i++) arr[i] = tk(1000 - i, 2 * i + 1, TS_WAITING); /* 1,3,...,99 */
+    /* linear search by id (ids are in decreasing order: unsorted for it) */
+    CHECK(search_linear_by_id(arr, 50, 1000) == 0);
+    CHECK(search_linear_by_id(arr, 50, 951) == 49);
+    CHECK(search_linear_by_id(arr, 50, 5) == -1);
+    CHECK(search_linear_by_id(NULL, 0, 1) == -1);
+    /* binary search by number: every present value, every absent one */
+    for (i = 0; i < 50; i++) if (search_binary_by_number(arr, 50, 2 * i + 1) != i) ok = 0;
+    for (i = 0; i <= 50; i++) if (search_binary_by_number(arr, 50, 2 * i) != -1) ok = 0;
+    CHECK(ok);
+    CHECK(search_binary_by_number(arr, 1, 1) == 0 && search_binary_by_number(arr, 1, 3) == -1);
+    CHECK(search_binary_by_number(arr, 0, 1) == -1);
+    /* substring search, ignoring case */
+    CHECK(search_contains_ci("Clinique Centrale", "CENTR"));
+    CHECK(search_contains_ci("Clinique", ""));
+    CHECK(!search_contains_ci("Clinique", "banque"));
+    CHECK(!search_contains_ci("ab", "abc"));
+    memset(sv, 0, sizeof(sv));
+    strcpy(sv[0].name, "Banque Centrale");
+    strcpy(sv[1].name, "Clinique");
+    strcpy(sv[2].name, "Mairie centre");
+    strcpy(sv[3].name, "Poste");
+    CHECK(search_services(sv, 4, "centr", idx) == 2 && idx[0] == 0 && idx[1] == 2);
+    CHECK(search_services(sv, 4, "xyz", idx) == 0);
+    CHECK(search_services(sv, 4, "", idx) == 4);
+}
+
 int main(void)
 {
     printf("== test_queue ==\n");
@@ -175,5 +325,8 @@ int main(void)
     RUN(test_wait_formula);
     RUN(test_alert_thresholds);
     RUN(test_average);
+    RUN(test_wait_queue);
+    RUN(test_avl);
+    RUN(test_search);
     return REPORT();
 }

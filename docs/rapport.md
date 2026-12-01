@@ -15,16 +15,20 @@ données sont stockées dans SQLite.
         │ HTTPS (Caddy ou hébergeur)      │ WSS /ws
         ▼                                 ▼
  ┌──────────────────────── smartqueue (C99) ────────────────────────┐
- │ main.c     configuration (variables d'environnement), démarrage   │
- │            CivetWeb, arrêt propre sur SIGINT/SIGTERM              │
+ │ main.c     configuration (fichier + variables d'environnement),   │
+ │            démarrage CivetWeb, arrêt propre sur SIGINT/SIGTERM    │
  │ routes.c   API JSON /api/... : lecture bornée du corps, cJSON,    │
  │            codes HTTP, cookie de session                          │
  │ auth.c     comptes, Argon2id, sessions, limitation des tentatives │
  │ notify.c   WebSocket : connexions par utilisateur, envoi des      │
  │            mises à jour et des alertes                            │
  │ service.c  règles métier : rôles, propriété, workflow du guichet  │
- │ queue.c    calculs de file (FIFO, position, attente, alertes)  ┐  │
- │ ticket.c   statuts et machine à états                          ┘ purs
+ │ queue.c    file FIFO en liste chaînée + calculs (position,     ┐  │
+ │            attente, alertes)                                   │  │
+ │ avl.c      arbre AVL (alertes déjà envoyées par ticket)        │ purs
+ │ search.c   recherche linéaire, dichotomique, par sous-chaîne   │  │
+ │ ticket.c   statuts et machine à états                          ┘  │
+ │ fileio.c   fichier de configuration, journal, export CSV          │
  │ db.c       SQLite, requêtes préparées, transactions               │
  └───────────────────────────────────────────────────────────────────┘
 ```
@@ -83,9 +87,12 @@ typedef struct { int position, ahead; double wait_minutes;
   * `queue_estimated_wait` : `N_devant × D_moyenne` ;
   * `queue_alert_level` : niveau d'alerte ;
   * `queue_new_average` : moyenne cumulée des durées réelles.
-* `notify.c` garde la **liste des connexions WebSocket** (pointeurs vers
-  `{connexion, utilisateur}`) et une **table « dernière alerte envoyée » par
-  ticket**, pour n'envoyer chaque alerte qu'une fois.
+* Les tickets *En attente* sont chaînés dans une **file FIFO en liste
+  chaînée** (`WaitQueue`, `queue.c`) : c'est elle qui donne le prochain
+  ticket à appeler et les positions (voir § 5).
+* `notify.c` garde le **tableau dynamique des connexions WebSocket**
+  (pointeurs vers `{connexion, utilisateur}`) et un **arbre AVL** « ticket →
+  dernière alerte envoyée », pour n'envoyer chaque alerte qu'une fois.
 * `auth.c` garde une **table fixe de 512 entrées** pour la limitation des
   tentatives de connexion (clé e-mail+IP et clé IP).
 
@@ -138,7 +145,117 @@ des connexions : les deux verrous ne sont jamais pris ensemble.
 * Production : HTTPS par Caddy (certificat automatique) ou par l'hébergeur,
   conteneur non-root, sauvegarde quotidienne de la base.
 
-## 5. Bilan fonctionnel (exigence par exigence)
+## 5. Exigences du module de programmation
+
+Le cahier des charges du module impose quatre éléments. Chacun est utilisé
+par l'application elle-même (pas de code « de démonstration ») et testé.
+
+### 5.1 Au moins deux structures de données
+
+| Structure | Fichier | Rôle dans SmartQueue | Opérations (complexité) |
+|---|---|---|---|
+| **File FIFO en liste chaînée** (`WaitQueue` / `WaitNode`) | `src/queue.c` | file d'attente d'un service : tête = prochain appelé | `wq_enqueue` O(1) en queue, `wq_dequeue`/`wq_front` O(1) en tête, `wq_remove` O(n) (annulation), `wq_position` O(n), `wq_insert_sorted` O(1) si les numéros arrivent dans l'ordre |
+| **Arbre AVL** (`AvlTree` / `AvlNode`) | `src/avl.c` | dans `notify.c`, mémorise pour chaque ticket le niveau d'alerte déjà envoyé (2 devant → 1 devant → c'est votre tour) | `avl_put`, `avl_get`, `avl_remove` en O(log n) grâce aux rotations |
+| **Tableaux dynamiques** (`malloc`/`realloc`) | `src/db.c`, `src/notify.c`, `src/service.c` | résultats SQL (`Ticket *`, `Service *`), connexions WebSocket, vues des clients | ajout amorti O(1), accès O(1) |
+| **Buffer circulaire** | `src/fileio.c` (`journal_read_service`) | garder les 20 dernières lignes du journal d'un service en lisant le fichier une seule fois | écriture O(1), mémoire bornée |
+| **Table fixe** | `src/auth.c` | compteur d'échecs de connexion par e-mail+IP | 512 entrées, recyclage de la plus ancienne |
+
+```c
+typedef struct WaitNode {           /* src/queue.c */
+    Ticket ticket;
+    struct WaitNode *next;
+} WaitNode;
+typedef struct { WaitNode *head, *tail; size_t size; } WaitQueue;
+```
+
+La liste chaînée est réellement utilisée : `svc_call_next` (`src/service.c`)
+construit la file avec `wq_build` puis appelle `wq_front` ; `svc_service_views`
+parcourt la liste une seule fois pour attribuer les positions de tous les
+clients (O(n log n) au lieu de O(n²)).
+
+**Pourquoi un AVL et pas un simple arbre binaire de recherche ?** Les
+identifiants de tickets sont croissants. Insérés dans un ABR classique, ils
+formeraient une branche unique (une liste) et la recherche deviendrait O(n).
+Les rotations de l'AVL (`rotate_left`, `rotate_right`, `rebalance`) gardent la
+hauteur ≤ 1,44 log₂ n : le test insère 1 000 clés croissantes et vérifie une
+hauteur ≤ 15, ainsi que l'ordre et l'équilibre de chaque nœud.
+
+### 5.2 Pointeurs et gestion de la mémoire
+
+* **Allocation dynamique** partout où la taille n'est pas connue :
+  `malloc`/`calloc`/`realloc`/`free` (plus de 70 lignes dans `src/`), chaque retour
+  vérifié (`NULL` → erreur 500 propre, jamais de plantage).
+* **Nœuds chaînés** : `wq_enqueue` alloue un `WaitNode`, `wq_dequeue`,
+  `wq_remove` et `wq_free` le libèrent ; `wq_remove` utilise un **pointeur de
+  pointeur** (`WaitNode **link`) pour supprimer un nœud sans cas particulier
+  pour la tête.
+* **Arbre** : `insert`/`erase` récursifs renvoient la nouvelle racine du
+  sous-arbre ; `avl_free` libère en parcours postfixe.
+* **Tableau de tableaux** : `char (*lines)[SQ_JOURNAL_LINE]` alloué d'un bloc
+  pour le buffer circulaire.
+* **Pointeurs de fonctions** : `api_ticket_op` reçoit `svc_start`, `svc_done`
+  ou `svc_absent` (`ticket_op`), CivetWeb appelle nos fonctions par pointeur.
+* **Règles de propriété** documentées dans les en-têtes (« free() » : c'est
+  l'appelant qui libère). Résultat vérifié : **Valgrind et AddressSanitizer
+  propres, 0 octet alloué à la sortie du serveur**.
+
+### 5.3 Entrées / sorties sur fichiers
+
+En plus de la base SQLite (fichier `DB_PATH`), SmartQueue lit et écrit
+lui-même des fichiers (`src/fileio.c`) :
+
+| Fichier | Sens | Fonctions | Utilisation |
+|---|---|---|---|
+| **Fichier de configuration** `smartqueue.conf` (`CONFIG_PATH`) | lecture | `config_load` (`fopen`, `fgets`, analyse `CLÉ = valeur`, commentaires `#`) | lu au démarrage par `main.c` ; exemple fourni : `smartqueue.conf.example` |
+| **Journal d'activité** `smartqueue.log` (`LOG_PATH`) | écriture (ajout) | `journal_open` (`fopen "a"`), `journal_log` (`fprintf` + `fflush`, protégé par mutex), `journal_close` | chaque action : compte créé, ticket pris / appelé / commencé / terminé / absent / annulé, échec de connexion |
+| **Journal** (relecture) | lecture | `journal_read_service` (`fgets` + buffer circulaire) | panneau « Activité récente » du tableau de bord (`GET /api/services/{id}/journal`) |
+| **Export CSV** | écriture puis lecture | `csv_write_tickets` (séparateur `;`, guillemets, BOM UTF-8, protection contre l'injection de formules) dans un `tmpfile()`, relu par `fread` | bouton « Exporter CSV » (`GET /api/services/{id}/export.csv`) |
+| **Jeu de test** `tests/data/tickets_100.csv` | lecture | `load_dataset` (`tests/test_db.c`) | test des 100 tickets |
+
+Un fichier manquant ou illisible n'arrête jamais le serveur : configuration
+absente = valeurs par défaut, journal impossible à ouvrir = avertissement.
+
+### 5.4 Algorithmes de recherche
+
+| Algorithme | Fonction | Complexité | Utilisation |
+|---|---|---|---|
+| **Recherche linéaire** | `search_linear_by_id` (`src/search.c`) | O(n) | retrouver un ticket par identifiant dans un tableau non trié par id (`queue_people_ahead`, `queue_compute_view`) |
+| **Recherche dichotomique** | `search_binary_by_number` | O(log n) | tableau trié par numéro : « Rechercher un ticket » sur le tableau de bord (`svc_find_by_number`, `GET /api/services/{id}/search?number=N`) et association nœud de liste → case du tableau dans `svc_service_views` |
+| **Recherche de sous-chaîne** (insensible à la casse) | `search_contains_ci`, `search_services` | O(n·m) | barre « Rechercher un service » côté client (`GET /api/services?q=…`) |
+| **Recherche dans un arbre** | `avl_get` (`src/avl.c`) | O(log n) | niveau d'alerte déjà envoyé pour un ticket |
+| **Parcours de liste** | `wq_position` | O(n) | position d'un ticket dans la file chaînée |
+
+```c
+long search_binary_by_number(const Ticket *t, size_t n, int64_t number)
+{
+    size_t lo = 0, hi = n;                 /* intervalle [lo, hi) */
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;   /* pas de débordement */
+        if (t[mid].number == number) return (long)mid;
+        if (t[mid].number < number) lo = mid + 1; else hi = mid;
+    }
+    return -1;
+}
+```
+
+### 5.5 Tests correspondants
+
+* `tests/test_queue.c` : `test_wait_queue` (file vide, ajout, suppression en
+  tête / milieu / queue, ordre FIFO, insertion triée, construction depuis un
+  tableau non trié), `test_avl` (1 000 clés croissantes, hauteur, ordre et
+  équilibre de chaque nœud, suppression de 500 clés, ordre pseudo-aléatoire),
+  `test_search` (toutes les valeurs présentes et absentes de la dichotomie,
+  tableau vide, recherche de services).
+* `tests/test_fileio.c` : fichier de configuration (espaces, guillemets,
+  commentaires, clé inconnue, priorité des variables d'environnement,
+  fichier absent), journal (écriture, relecture filtrée, buffer circulaire,
+  message sur plusieurs lignes), export CSV (guillemets, `;`, BOM, injection).
+* `tests/e2e.py` : recherche de services, recherche par numéro (trouvé,
+  absent, invalide, accès refusé), export CSV téléchargé, journal relu,
+  fichier journal sur disque, redémarrage avec le code d'activation lu dans
+  un **fichier de configuration**.
+
+## 6. Bilan fonctionnel (exigence par exigence)
 
 Légende : ✅ validé par un test automatique.
 
@@ -165,7 +282,7 @@ Légende : ✅ validé par un test automatique.
 satisfaites.** Le détail des résultats figure dans
 [`test_report.md`](test_report.md).
 
-## 6. Limites et pistes d'évolution
+## 7. Limites et pistes d'évolution
 
 * Les alertes n'arrivent que si la page client est ouverte (pas de SMS,
   e-mail ni notification push). Évolution possible : Web Push (service

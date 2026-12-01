@@ -26,6 +26,7 @@ COPY web /app/web
 # so the cookie is Secure and the client IP comes from X-Forwarded-For.
 ENV PORT=8080 \
     DB_PATH=/data/smartqueue.db \
+    LOG_PATH=/data/smartqueue.log \
     WEB_ROOT=/app/web \
     COOKIE_SECURE=1 \
     TRUST_PROXY=1

@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "auth.h"
+#include "fileio.h"
 #include "notify.h"
 
 #define COOKIE_NAME "sq_session"
@@ -333,8 +334,10 @@ static int do_login(struct mg_connection *conn, const char *email,
 
     client_ip(conn, ip, sizeof(ip));
     r = auth_login(g_cfg->db, email, password, ip, now_s(), token, &u);
-    if (r == SQ_ERR_UNAUTHORIZED)
+    if (r == SQ_ERR_UNAUTHORIZED) {
+        journal_log(0, "échec de connexion depuis %s", ip);
         return send_error_msg(conn, 401, "E-mail ou mot de passe incorrect");
+    }
     if (r != SQ_OK) return send_error(conn, r);
     session_cookie(cookie, sizeof(cookie), token, SQ_SESSION_TTL);
     return send_user(conn, &u, cookie);
@@ -364,7 +367,10 @@ static int api_register(struct mg_connection *conn)
     }
     r = auth_register(g_cfg->db, email, password, role, code,
                       g_cfg->activation_code, &u);
-    if (r == SQ_OK) status = do_login(conn, email, password);
+    if (r == SQ_OK) {
+        journal_log(0, "compte %s créé (utilisateur %lld)", u.role, (long long)u.id);
+        status = do_login(conn, email, password);
+    }
     else if (r == SQ_ERR_CONFLICT)
         status = send_error_msg(conn, 409, "Cet e-mail est déjà utilisé");
     else if (r == SQ_ERR_FORBIDDEN)
@@ -407,12 +413,28 @@ static int api_logout(struct mg_connection *conn)
     return send_json(conn, 200, o, cookie);
 }
 
+/* Reads a query-string variable; 1 if present (and fits in buf). */
+static int query_var(const struct mg_connection *conn, const char *name,
+                     char *buf, size_t cap)
+{
+    const char *qs = mg_get_request_info(conn)->query_string;
+    if (qs == NULL) return 0;
+    return mg_get_var(qs, strlen(qs), name, buf, cap) >= 0;
+}
+
 static int api_services_list(struct mg_connection *conn, const User *u)
 {
     Service *list = NULL;
     size_t n = 0, i;
     cJSON *o, *arr, *item;
-    sq_err r = svc_list_services(g_cfg->db, u, &list, &n);
+    char q[SQ_MAX_NAME + 1];
+    sq_err r;
+
+    /* GET /api/services?q=text -> substring search on the names */
+    if (query_var(conn, "q", q, sizeof(q)) && q[0] != '\0')
+        r = svc_search_services(g_cfg->db, u, q, &list, &n);
+    else
+        r = svc_list_services(g_cfg->db, u, &list, &n);
 
     if (r != SQ_OK) return send_error(conn, r);
     o = cJSON_CreateObject();
@@ -443,6 +465,7 @@ static int api_services_upsert(struct mg_connection *conn, const User *u)
     } else r = svc_upsert_service(g_cfg->db, u, name, &s);
     cJSON_Delete(body);
     if (r != SQ_OK) return send_error(conn, r);
+    journal_log(s.id, "service nommé « %s »", s.name);
     notify_services_list_changed();
     notify_service_changed(s.id, NULL);
     return send_wrapped(conn, "service", json_service(&s));
@@ -457,6 +480,8 @@ static int api_take_ticket(struct mg_connection *conn, const User *u, int64_t si
         return send_error_msg(conn, 409, "Vous avez déjà un ticket actif pour ce service");
     if (r == SQ_ERR_NOT_FOUND) return send_error_msg(conn, 404, "Service introuvable");
     if (r != SQ_OK) return send_error(conn, r);
+    journal_log(sid, "ticket n°%lld pris (position %d)",
+                (long long)ct.ticket.number, ct.view.position);
     notify_service_changed(sid, &ct.ticket);
     return send_wrapped(conn, "ticket", json_client_ticket(&ct));
 }
@@ -514,6 +539,7 @@ static int api_call_next(struct mg_connection *conn, const User *u, int64_t sid)
         return send_error_msg(conn, 404, "Aucun client en attente");
     }
     if (r != SQ_OK) return send_error(conn, r);
+    journal_log(sid, "ticket n°%lld appelé au guichet", (long long)t.number);
     notify_service_changed(sid, &t);
     return send_wrapped(conn, "ticket", json_ticket(&t));
 }
@@ -528,8 +554,93 @@ static int api_ticket_op(struct mg_connection *conn, const User *u, int64_t tid,
     if (r == SQ_ERR_CONFLICT)
         return send_error_msg(conn, 409, "Transition de statut non autorisée");
     if (r != SQ_OK) return send_error(conn, r);
+    if (t.status == TS_DONE)
+        journal_log(t.service_id, "ticket n°%lld terminé (%.1f min)", (long long)t.number,
+                    (double)(t.ended_at - t.started_at) / 60.0);
+    else
+        journal_log(t.service_id, "ticket n°%lld : %s", (long long)t.number,
+                    ticket_status_label(t.status));
     notify_service_changed(t.service_id, &t);
     return send_wrapped(conn, "ticket", json_ticket(&t));
+}
+
+/* GET /api/services/{id}/search?number=N  (binary search) */
+static int api_find_number(struct mg_connection *conn, const User *u, int64_t sid)
+{
+    char buf[24];
+    int64_t number = 0;
+    ClientTicket ct;
+    sq_err r;
+
+    if (!query_var(conn, "number", buf, sizeof(buf)) || !parse_id(buf, &number))
+        return send_error_msg(conn, 400, "Numéro de ticket invalide");
+    r = svc_find_by_number(g_cfg->db, u, sid, number, &ct);
+    if (r == SQ_ERR_NOT_FOUND)
+        return send_error_msg(conn, 404, "Aucun ticket avec ce numéro");
+    if (r != SQ_OK) return send_error(conn, r);
+    return send_wrapped(conn, "ticket", json_client_ticket(&ct));
+}
+
+/* GET /api/services/{id}/export.csv : the CSV is written to a temporary
+ * file, then read back and streamed to the browser. */
+static int api_export(struct mg_connection *conn, const User *u, int64_t sid)
+{
+    Service s;
+    Ticket *all = NULL;
+    size_t n = 0, got;
+    FILE *f;
+    long size;
+    char len[32], disp[96], chunk[4096];
+    sq_err r = svc_all_tickets(g_cfg->db, u, sid, &s, &all, &n);
+
+    if (r != SQ_OK) return send_error(conn, r);
+    f = tmpfile();
+    if (f == NULL) { free(all); return send_error(conn, SQ_ERR_INTERNAL); }
+    if (csv_write_tickets(f, &s, all, n) != 0 || fseek(f, 0, SEEK_END) != 0 ||
+        (size = ftell(f)) < 0 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        free(all);
+        return send_error(conn, SQ_ERR_INTERNAL);
+    }
+    free(all);
+    snprintf(len, sizeof(len), "%ld", size);
+    snprintf(disp, sizeof(disp), "attachment; filename=\"smartqueue-service-%lld.csv\"",
+             (long long)sid);
+    mg_response_header_start(conn, 200);
+    mg_response_header_add(conn, "Content-Type", "text/csv; charset=utf-8", -1);
+    mg_response_header_add(conn, "Content-Length", len, -1);
+    mg_response_header_add(conn, "Content-Disposition", disp, -1);
+    mg_response_header_add(conn, "Cache-Control", "no-store", -1);
+    mg_response_header_add(conn, "X-Content-Type-Options", "nosniff", -1);
+    mg_response_header_send(conn);
+    while ((got = fread(chunk, 1, sizeof(chunk), f)) > 0)
+        if (mg_write(conn, chunk, got) <= 0) break;
+    fclose(f);
+    journal_log(sid, "export CSV (%zu tickets)", n);
+    return 200;
+}
+
+/* GET /api/services/{id}/journal : last lines of the activity journal */
+static int api_journal(struct mg_connection *conn, const User *u, int64_t sid)
+{
+    Service s;
+    char (*lines)[SQ_JOURNAL_LINE];
+    size_t n, i;
+    cJSON *o, *arr;
+    sq_err r = svc_my_service(g_cfg->db, u, &s);
+
+    if (r == SQ_ERR_NOT_FOUND || (r == SQ_OK && s.id != sid)) r = SQ_ERR_FORBIDDEN;
+    if (r != SQ_OK) return send_error(conn, r);
+    lines = malloc(SQ_JOURNAL_RECENT * sizeof(*lines));
+    if (lines == NULL) return send_error(conn, SQ_ERR_INTERNAL);
+    n = journal_read_service(journal_path(), sid, lines, SQ_JOURNAL_RECENT);
+    o = cJSON_CreateObject();
+    arr = o ? cJSON_AddArrayToObject(o, "entries") : NULL;
+    for (i = n; arr && i > 0; i--)                  /* newest first */
+        cJSON_AddItemToArray(arr, cJSON_CreateString(lines[i - 1]));
+    free(lines);
+    if (arr == NULL) { cJSON_Delete(o); return send_error(conn, SQ_ERR_INTERNAL); }
+    return send_json(conn, 200, o, NULL);
 }
 
 /* ------------------------------------------------------------------ */
@@ -602,6 +713,9 @@ static int api_handler(struct mg_connection *conn, void *cbdata)
             if (post && strcmp(seg[2], "tickets") == 0) return api_take_ticket(conn, &u, id);
             if (get && strcmp(seg[2], "queue") == 0) return api_queue(conn, &u, id);
             if (post && strcmp(seg[2], "next") == 0) return api_call_next(conn, &u, id);
+            if (get && strcmp(seg[2], "search") == 0) return api_find_number(conn, &u, id);
+            if (get && strcmp(seg[2], "export.csv") == 0) return api_export(conn, &u, id);
+            if (get && strcmp(seg[2], "journal") == 0) return api_journal(conn, &u, id);
         }
     } else if (strcmp(seg[0], "tickets") == 0 && n >= 2 && parse_id(seg[1], &id)) {
         if (n == 2 && get) return api_ticket_get(conn, &u, id);
@@ -613,6 +727,8 @@ static int api_handler(struct mg_connection *conn, void *cbdata)
                     return send_error_msg(conn, 409, "Seul un ticket en attente "
                                           "peut être annulé");
                 if (r != SQ_OK) return send_error(conn, r);
+                journal_log(t.service_id, "ticket n°%lld annulé par le client",
+                            (long long)t.number);
                 notify_service_changed(t.service_id, &t);
                 return send_wrapped(conn, "ticket", json_ticket(&t));
             }

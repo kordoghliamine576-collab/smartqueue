@@ -44,6 +44,37 @@ long queue_next_fifo(const Ticket *t, size_t n);
  * Returns the index of that ticket or -1. */
 long queue_current(const Ticket *t, size_t n);
 
+/* ------------------------------------------------------------------ */
+/* Linked-list FIFO queue of waiting tickets                          */
+/*                                                                    */
+/*   head -> [N°3] -> [N°4] -> [N°7] -> NULL                          */
+/*                              ^ tail                                */
+/* Each node owns a copy of the ticket. enqueue at the tail and       */
+/* dequeue at the head are O(1); removing a cancelled ticket unlinks  */
+/* one node without shifting anything.                                */
+
+typedef struct WaitNode {
+    Ticket ticket;
+    struct WaitNode *next;
+} WaitNode;
+
+typedef struct {
+    WaitNode *head;      /* next ticket to call */
+    WaitNode *tail;      /* last arrived */
+    size_t size;
+} WaitQueue;
+
+void wq_init(WaitQueue *q);
+int  wq_enqueue(WaitQueue *q, const Ticket *t);       /* 0, -1 if out of memory */
+int  wq_insert_sorted(WaitQueue *q, const Ticket *t); /* keeps number order */
+int  wq_dequeue(WaitQueue *q, Ticket *out);           /* 0, -1 if empty */
+const Ticket *wq_front(const WaitQueue *q);           /* NULL if empty */
+int  wq_remove(WaitQueue *q, int64_t ticket_id);      /* 1 removed, 0 absent */
+int  wq_position(const WaitQueue *q, int64_t ticket_id); /* 1-based, 0 absent */
+/* Builds the queue from the WAITING tickets of an array (any order). */
+int  wq_build(WaitQueue *q, const Ticket *t, size_t n);
+void wq_free(WaitQueue *q);                           /* frees every node */
+
 /* EF-12: mean of all real durations. prev_count = number of completed
  * tickets already included in old_avg (0 => old_avg is the default). */
 double queue_new_average(double old_avg, long prev_count, double duration_min);

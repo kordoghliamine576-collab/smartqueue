@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "avl.h"
 #include "cJSON.h"
 #include "queue.h"
 #include "routes.h"
@@ -16,17 +17,12 @@ typedef struct {
     User user;
 } WsClient;
 
-typedef struct {
-    int64_t ticket_id;
-    alert_level level;            /* highest level already pushed */
-} AlertMark;
-
 static Db *g_db;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static WsClient **g_clients;
 static size_t g_nclients, g_capclients;
-static AlertMark *g_marks;
-static size_t g_nmarks, g_capmarks;
+/* ticket id -> highest alert level already pushed (AVL tree, O(log n)) */
+static AvlTree g_marks = { NULL, 0 };
 
 /* ------------------------------------------------------------------ */
 /* low-level helpers (g_lock held by the caller)                      */
@@ -111,35 +107,16 @@ static cJSON *alert_msg(const ClientTicket *ct)
     return m;
 }
 
-static AlertMark *mark_find(int64_t ticket_id, int create)
+/* Highest alert level already pushed for a ticket (ALERT_NONE if none). */
+static alert_level mark_get(int64_t ticket_id)
 {
-    size_t i;
-    AlertMark *tmp;
-
-    for (i = 0; i < g_nmarks; i++)
-        if (g_marks[i].ticket_id == ticket_id) return &g_marks[i];
-    if (!create) return NULL;
-    if (g_nmarks == g_capmarks) {
-        size_t cap = g_capmarks ? g_capmarks * 2 : 64;
-        tmp = realloc(g_marks, cap * sizeof(*tmp));
-        if (tmp == NULL) return NULL;
-        g_marks = tmp;
-        g_capmarks = cap;
-    }
-    g_marks[g_nmarks].ticket_id = ticket_id;
-    g_marks[g_nmarks].level = ALERT_NONE;
-    return &g_marks[g_nmarks++];
+    int *v = avl_get(&g_marks, ticket_id);
+    return v ? (alert_level)*v : ALERT_NONE;
 }
 
-static void mark_remove(int64_t ticket_id)
+static void mark_set(int64_t ticket_id, alert_level level)
 {
-    size_t i;
-    for (i = 0; i < g_nmarks; i++) {
-        if (g_marks[i].ticket_id == ticket_id) {
-            g_marks[i] = g_marks[--g_nmarks];
-            return;
-        }
-    }
+    (void)avl_put(&g_marks, ticket_id, (int)level);   /* OOM: alert may repeat */
 }
 
 static int user_connected(int64_t user_id)
@@ -162,7 +139,6 @@ void notify_service_changed(int64_t service_id, const Ticket *changed)
     QueueSnapshot q;
     cJSON *qmsg = NULL, *qjson;
     int have_final = 0, have_queue = 0;
-    AlertMark *mk;
 
     if (g_db == NULL) return;
     /* gather everything from the database first (DB lock), then send
@@ -185,19 +161,17 @@ void notify_service_changed(int64_t service_id, const Ticket *changed)
     pthread_mutex_lock(&g_lock);
     for (i = 0; i < n; i++) {
         const ClientTicket *ct = &views[i];
-        mk = mark_find(ct->ticket.id, 1);
-        if (mk && ct->view.alert > mk->level) {
+        if (ct->view.alert > mark_get(ct->ticket.id) &&
+            user_connected(ct->ticket.client_id)) {
             /* only remember alerts that reached an open page */
-            if (user_connected(ct->ticket.client_id)) {
-                send_to_user(ct->ticket.client_id, alert_msg(ct));
-                mk->level = ct->view.alert;
-            }
+            send_to_user(ct->ticket.client_id, alert_msg(ct));
+            mark_set(ct->ticket.id, ct->view.alert);
         }
         send_to_user(ct->ticket.client_id, ticket_update_msg(ct));
     }
     if (have_final) {
         send_to_user(final_view.ticket.client_id, ticket_update_msg(&final_view));
-        mark_remove(final_view.ticket.id);
+        avl_remove(&g_marks, final_view.ticket.id);
     }
     if (have_queue) send_to_user(s.owner_id, qmsg);
     else cJSON_Delete(qmsg);
@@ -297,8 +271,8 @@ static void ws_ready(struct mg_connection *conn, void *cbdata)
     for (i = 0; i < n; i++) {
         /* page (re)opened: current state is shown, alerts below the
          * current level are not replayed */
-        AlertMark *mk = mark_find(mine[i].ticket.id, 1);
-        if (mk && mine[i].view.alert > mk->level) mk->level = mine[i].view.alert;
+        if (mine[i].view.alert > mark_get(mine[i].ticket.id))
+            mark_set(mine[i].ticket.id, mine[i].view.alert);
         send_to_user(c->user.id, ticket_update_msg(&mine[i]));
     }
     if (qmsg) send_to_user(c->user.id, qmsg);
@@ -353,9 +327,7 @@ void notify_shutdown(void)
     free(g_clients);
     g_clients = NULL;
     g_nclients = g_capclients = 0;
-    free(g_marks);
-    g_marks = NULL;
-    g_nmarks = g_capmarks = 0;
+    avl_free(&g_marks);
     g_db = NULL;
     pthread_mutex_unlock(&g_lock);
 }

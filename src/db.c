@@ -556,6 +556,13 @@ sq_err db_tickets_history(Db *db, int64_t service_id, int limit,
                        service_id, limit > 0 ? limit : SQ_HISTORY_LIMIT, out, n);
 }
 
+sq_err db_tickets_all(Db *db, int64_t service_id, Ticket **out, size_t *n)
+{
+    return ticket_list(db, "SELECT " TICKET_COLS " FROM tickets "
+                           "WHERE service_id = ? ORDER BY number;",
+                       service_id, 0, out, n);
+}
+
 sq_err db_tickets_of_client(Db *db, int64_t client_id, Ticket **out, size_t *n)
 {
     return ticket_list(db, "SELECT " TICKET_COLS " FROM tickets "

@@ -6,3 +6,5 @@ smartqueue-asan
 *.db-wal
 *.db-shm
 __pycache__/
+*.log
+smartqueue.conf

@@ -333,8 +333,8 @@ function initClient() {
 
   function renderServices() {
     const grid = $('services');
-    const query = $('service-search').value.trim().toLowerCase();
-    const list = services.filter((s) => s.name.toLowerCase().includes(query));
+    const query = $('service-search').value.trim();
+    const list = services;          /* already filtered by the server (?q=) */
     grid.replaceChildren();
     list.forEach((s, i) => {
       const card = $('service-tpl').content.firstElementChild.cloneNode(true);
@@ -353,18 +353,23 @@ function initClient() {
       }
       grid.appendChild(card);
     });
-    show($('no-service'), services.length > 0 && list.length === 0);
-    if (services.length === 0) {
+    show($('no-service'), query !== '' && list.length === 0);
+    if (query === '' && services.length === 0) {
       const p = document.createElement('p');
       p.className = 'muted';
       p.textContent = 'Aucun service disponible pour le moment.';
       grid.appendChild(p);
     }
   }
-  $('service-search').addEventListener('input', renderServices);
+  let searchTimer = null;
+  $('service-search').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadServices, 250);   /* debounce typing */
+  });
 
   async function loadServices() {
-    const r = await api('GET', '/api/services');
+    const q = $('service-search').value.trim();
+    const r = await api('GET', '/api/services' + (q ? '?q=' + encodeURIComponent(q) : ''));
     if (!r.ok) return;
     services = r.data.services;
     renderServices();
@@ -527,9 +532,54 @@ function initService(me) {
 
   async function loadQueue() {
     if (!serviceId) return;
+    $('export-link').href = '/api/services/' + serviceId + '/export.csv';
     const r = await api('GET', '/api/services/' + serviceId + '/queue');
     if (r.ok) renderQueue(r.data.queue);
+    loadJournal();
   }
+
+  /* "Activité récente": lines read from the server's journal file */
+  let journalTimer = null;
+  function loadJournal() {
+    clearTimeout(journalTimer);
+    journalTimer = setTimeout(async () => {
+      if (!serviceId) return;
+      const r = await api('GET', '/api/services/' + serviceId + '/journal');
+      if (!r.ok) return;
+      const list = $('journal');
+      list.replaceChildren();
+      r.data.entries.forEach((line) => {
+        /* "YYYY-MM-DD HH:MM:SS | service=N | message" */
+        const parts = line.split(' | ');
+        const li = document.createElement('li');
+        const time = document.createElement('time');
+        time.textContent = (parts[0] || '').slice(11, 19);
+        li.appendChild(time);
+        li.appendChild(document.createTextNode(parts.slice(2).join(' | ')));
+        list.appendChild(li);
+      });
+      show($('journal-empty'), r.data.entries.length === 0);
+    }, 300);
+  }
+
+  /* number search (binary search on the server) */
+  $('find-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    setText($('find-error'), '');
+    show($('find-result'), false);
+    const num = $('find-number').value.trim();
+    if (!/^[0-9]+$/.test(num)) { setText($('find-error'), 'Entrez un numéro de ticket.'); return; }
+    const r = await api('GET', '/api/services/' + serviceId + '/search?number=' + num);
+    if (!r.ok) { setText($('find-error'), r.data.error || 'Erreur'); return; }
+    const t = r.data.ticket;
+    setText($('find-num'), 'N° ' + t.number);
+    statusChip($('find-status'), t.status, t.status_label);
+    let detail = 'Pris à ' + formatTime(t.created_at);
+    if (t.status === 'waiting') detail += ' · position ' + t.position + ' · attente ≈ ' + formatMinutes(t.wait_minutes);
+    else if (t.ended_at) detail += ' · clôturé à ' + formatTime(t.ended_at);
+    setText($('find-detail'), detail);
+    show($('find-result'), true);
+  });
 
   async function act(path, btn) {
     setText($('action-error'), '');
@@ -554,6 +604,7 @@ function initService(me) {
   connectLive((msg) => {
     if (msg.type === 'queue_update' && msg.queue && msg.queue.service.id === serviceId) {
       renderQueue(msg.queue);
+      loadJournal();
     }
   });
 }

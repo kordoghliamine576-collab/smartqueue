@@ -1,0 +1,11 @@
+# SmartQueue configuration file (optional).
+# Copy to smartqueue.conf (or point CONFIG_PATH to it). Format: KEY = value
+# Environment variables, when set, take precedence over this file.
+
+PORT = 8080
+DB_PATH = ./smartqueue.db
+WEB_ROOT = ./web
+LOG_PATH = ./smartqueue.log
+SERVICE_ACTIVATION_CODE = change-me
+COOKIE_SECURE = 0
+TRUST_PROXY = 0
