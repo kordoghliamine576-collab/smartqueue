@@ -7,47 +7,120 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="login">
-  <header class="topbar">
-    <span class="brand">SmartQueue</span>
-  </header>
-  <main class="narrow">
-    <div class="tabs" role="tablist">
-      <button type="button" class="tab active" data-tab="login" role="tab">Connexion</button>
-      <button type="button" class="tab" data-tab="register" role="tab">Créer un compte</button>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V6l8-3 8 3v15"/><path d="M9 21v-5h6v5M8 8h.01M12 8h.01M16 8h.01M8 12h.01M12 12h.01M16 12h.01M2 21h20"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  </svg>
+
+  <header class="hero hero-tall">
+    <nav class="topbar">
+      <a class="brand" href="login.html"><svg class="icon"><use href="#i-ticket"/></svg>SmartQueue</a>
+    </nav>
+    <div class="hero-grid">
+      <div class="hero-text">
+        <h1>Fini les files d'attente interminables</h1>
+        <p>Prenez un ticket en ligne, suivez votre position en direct et recevez une alerte quand c'est bientôt votre tour.</p>
+        <a class="btn btn-light" href="#auth">Commencer <svg class="icon"><use href="#i-arrow"/></svg></a>
+      </div>
+      <svg class="illustration" viewBox="0 0 420 300" role="img" aria-label="Des personnes attendent devant un guichet">
+        <ellipse cx="210" cy="272" rx="190" ry="16" class="ill-shadow"/>
+        <rect x="250" y="60" width="140" height="92" rx="12" class="ill-screen"/>
+        <text x="320" y="98" text-anchor="middle" class="ill-screen-label">Ticket</text>
+        <text x="320" y="134" text-anchor="middle" class="ill-screen-number">N° 42</text>
+        <rect x="236" y="180" width="168" height="92" rx="10" class="ill-desk"/>
+        <rect x="236" y="180" width="168" height="16" rx="6" class="ill-desk-top"/>
+        <g class="ill-person ill-p1"><circle cx="70" cy="132" r="20"/><rect x="44" y="158" width="52" height="114" rx="24"/></g>
+        <g class="ill-person ill-p2"><circle cx="138" cy="120" r="21"/><rect x="110" y="147" width="56" height="125" rx="26"/></g>
+        <g class="ill-person ill-p3"><circle cx="205" cy="128" r="20"/><rect x="179" y="154" width="52" height="118" rx="24"/></g>
+        <g class="ill-bubble"><rect x="168" y="62" width="74" height="34" rx="17"/><text x="205" y="85" text-anchor="middle">C'est moi !</text></g>
+        <path d="M20 272c0-40 8-60 22-74M20 272c4-30 20-44 34-50" class="ill-leaf"/>
+      </svg>
     </div>
+    <svg class="wave" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0,50 C240,100 480,0 760,30 C1040,60 1240,80 1440,40 L1440,90 L0,90 Z"/></svg>
+  </header>
 
-    <form id="login-form" class="card" autocomplete="on">
-      <h1>Connexion</h1>
-      <label>E-mail
-        <input type="email" name="email" required maxlength="254" autocomplete="username">
-      </label>
-      <label>Mot de passe
-        <input type="password" name="password" required maxlength="128" autocomplete="current-password">
-      </label>
-      <button type="submit" class="primary">Se connecter</button>
-      <p class="error" id="login-error" role="alert"></p>
-    </form>
+  <main>
+    <section id="auth" class="auth-card card lift-in">
+      <div class="segmented" role="tablist">
+        <button type="button" class="seg active" data-tab="login" role="tab">Connexion</button>
+        <button type="button" class="seg" data-tab="register" role="tab">Créer un compte</button>
+        <span class="seg-indicator" aria-hidden="true"></span>
+      </div>
 
-    <form id="register-form" class="card hidden" autocomplete="on">
-      <h1>Créer un compte</h1>
-      <label>E-mail
-        <input type="email" name="email" required maxlength="254" autocomplete="username">
-      </label>
-      <label>Mot de passe (8 caractères minimum)
-        <input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password">
-      </label>
-      <fieldset>
-        <legend>Type de compte</legend>
-        <label class="inline"><input type="radio" name="role" value="client" checked> Client</label>
-        <label class="inline"><input type="radio" name="role" value="service"> Service (guichet)</label>
-      </fieldset>
-      <label id="code-field" class="hidden">Code d'activation du service
-        <input type="password" name="activation_code" maxlength="128" autocomplete="off">
-      </label>
-      <button type="submit" class="primary">Créer le compte</button>
-      <p class="error" id="register-error" role="alert"></p>
-    </form>
+      <form id="login-form" autocomplete="on">
+        <label>E-mail
+          <input type="email" name="email" required maxlength="254" autocomplete="username" placeholder="vous@exemple.fr">
+        </label>
+        <label>Mot de passe
+          <span class="pw-field">
+            <input type="password" name="password" required maxlength="128" autocomplete="current-password">
+            <button type="button" class="pw-toggle" aria-label="Afficher le mot de passe"><svg class="icon"><use href="#i-eye"/></svg></button>
+          </span>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Se connecter</button>
+        <p class="error" id="login-error" role="alert"></p>
+      </form>
+
+      <form id="register-form" class="hidden" autocomplete="on">
+        <div class="role-picker" role="radiogroup" aria-label="Type de compte">
+          <label class="role-card">
+            <input type="radio" name="role" value="client" checked>
+            <svg class="icon"><use href="#i-user"/></svg>
+            <strong>Client</strong>
+            <small>Je prends un ticket</small>
+          </label>
+          <label class="role-card">
+            <input type="radio" name="role" value="service">
+            <svg class="icon"><use href="#i-building"/></svg>
+            <strong>Service</strong>
+            <small>Je gère un guichet</small>
+          </label>
+        </div>
+        <label>E-mail
+          <input type="email" name="email" required maxlength="254" autocomplete="username" placeholder="vous@exemple.fr">
+        </label>
+        <label>Mot de passe <small class="muted">(8 caractères minimum)</small>
+          <span class="pw-field">
+            <input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password">
+            <button type="button" class="pw-toggle" aria-label="Afficher le mot de passe"><svg class="icon"><use href="#i-eye"/></svg></button>
+          </span>
+        </label>
+        <div class="pw-meter" aria-hidden="true"><span></span></div>
+        <label id="code-field" class="collapsible">Code d'activation du service
+          <input type="password" name="activation_code" maxlength="128" autocomplete="off">
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Créer le compte</button>
+        <p class="error" id="register-error" role="alert"></p>
+      </form>
+    </section>
+
+    <section class="features">
+      <h2>Comment ça marche ?</h2>
+      <div class="feature-grid">
+        <article class="feature card">
+          <span class="feature-icon"><svg class="icon"><use href="#i-ticket"/></svg></span>
+          <h3>Prenez un ticket</h3>
+          <p>Choisissez votre service et obtenez un numéro en un clic, sans vous déplacer.</p>
+        </article>
+        <article class="feature card">
+          <span class="feature-icon"><svg class="icon"><use href="#i-pulse"/></svg></span>
+          <h3>Suivez en direct</h3>
+          <p>Votre position et votre temps d'attente se mettent à jour automatiquement.</p>
+        </article>
+        <article class="feature card">
+          <span class="feature-icon"><svg class="icon"><use href="#i-bell"/></svg></span>
+          <h3>Soyez alerté</h3>
+          <p>Une alerte quand il reste 2 personnes, puis 1, puis quand c'est votre tour.</p>
+        </article>
+      </div>
+    </section>
   </main>
+  <footer class="footer">SmartQueue — gestion de files d'attente</footer>
   <script src="app.js"></script>
 </body>
 </html>

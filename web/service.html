@@ -7,66 +7,110 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="service">
-  <header class="topbar">
-    <span class="brand">SmartQueue</span>
-    <span class="who"><span id="who"></span>
-      <span id="live" class="live off" title="Mises à jour en direct">●</span>
-      <button type="button" id="logout" class="link">Déconnexion</button></span>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V6l8-3 8 3v15"/><path d="M9 21v-5h6v5M8 8h.01M12 8h.01M16 8h.01M8 12h.01M12 12h.01M16 12h.01M2 21h20"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 13.5a6.5 6.5 0 0 1 4 6.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/></symbol>
+    <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M3 10v4h4l7 5V5l-7 5z"/><path d="M18 9a4 4 0 0 1 0 6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+    <symbol id="i-user-x" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 8l4 4M21 8l-4 4"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol>
+  </svg>
+
+  <header class="hero">
+    <nav class="topbar">
+      <a class="brand" href="service.html"><svg class="icon"><use href="#i-ticket"/></svg>SmartQueue</a>
+      <div class="who">
+        <span id="live" class="live off" title="Mises à jour en direct"><span class="dot"></span><span class="live-label">Hors ligne</span></span>
+        <span id="who" class="who-email"></span>
+        <button type="button" id="logout" class="btn btn-ghost btn-sm"><svg class="icon"><use href="#i-logout"/></svg><span>Déconnexion</span></button>
+      </div>
+    </nav>
+    <div class="hero-text hero-compact">
+      <p class="eyebrow">Tableau de bord du service</p>
+      <h1 class="title-row"><span id="title">Votre service</span>
+        <button type="button" id="rename" class="btn btn-ghost btn-sm hidden"><svg class="icon"><use href="#i-edit"/></svg>Renommer</button></h1>
+    </div>
+    <svg class="wave" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0,50 C240,100 480,0 760,30 C1040,60 1240,80 1440,40 L1440,90 L0,90 Z"/></svg>
   </header>
-  <main>
-    <section id="setup" class="card hidden">
-      <h2>Nommer votre service</h2>
+
+  <main class="overlap">
+    <section id="setup" class="card setup-card hidden">
+      <span class="feature-icon"><svg class="icon"><use href="#i-building"/></svg></span>
+      <h2>Nommez votre service</h2>
+      <p class="muted">Ce nom est affiché aux clients dans la liste des services.</p>
       <form id="name-form" class="row">
         <input type="text" id="service-name" required maxlength="100"
                placeholder="ex. Clinique — Consultations" aria-label="Nom du service">
-        <button type="submit" class="primary">Enregistrer</button>
+        <button type="submit" class="btn btn-primary">Enregistrer</button>
+        <button type="button" id="cancel-rename" class="btn btn-ghost-dark hidden">Annuler</button>
       </form>
       <p class="error" id="name-error" role="alert"></p>
     </section>
 
     <div id="dashboard" class="hidden">
-      <div class="dash-head">
-        <h1 id="title"></h1>
-        <button type="button" id="rename" class="link">Renommer</button>
-      </div>
       <div class="stats">
-        <div class="stat"><span id="stat-waiting">0</span><small>en attente</small></div>
-        <div class="stat"><span id="stat-avg">5</span><small>min / client (moyenne)</small></div>
-        <div class="stat"><span id="stat-last">0</span><small>dernier n° distribué</small></div>
+        <div class="stat card"><span class="stat-icon"><svg class="icon"><use href="#i-users"/></svg></span>
+          <div><span id="stat-waiting" class="stat-value">0</span><small>en attente</small></div></div>
+        <div class="stat card"><span class="stat-icon"><svg class="icon"><use href="#i-clock"/></svg></span>
+          <div><span id="stat-avg" class="stat-value">5</span><small>min / client (moyenne)</small></div></div>
+        <div class="stat card"><span class="stat-icon"><svg class="icon"><use href="#i-hash"/></svg></span>
+          <div><span id="stat-last" class="stat-value">0</span><small>dernier n° distribué</small></div></div>
       </div>
 
       <section class="card counter">
-        <h2>Guichet</h2>
-        <div id="current-empty" class="muted">Aucun client au guichet.</div>
-        <div id="current" class="hidden">
-          <div class="ticket-number" id="current-number"></div>
-          <div class="ticket-status" id="current-status"></div>
+        <div class="counter-main">
+          <div>
+            <p class="eyebrow-dark">Guichet</p>
+            <div id="current-empty" class="counter-empty">Aucun client au guichet</div>
+            <div id="current" class="hidden">
+              <div class="ticket-number" id="current-number"></div>
+              <span class="chip" id="current-status"></span>
+            </div>
+          </div>
+          <ol class="steps" aria-label="Étapes">
+            <li data-step="called">Appelé</li>
+            <li data-step="in_service">En traitement</li>
+            <li data-step="done">Terminé</li>
+          </ol>
         </div>
         <div class="actions">
-          <button type="button" id="btn-next" class="primary">Appeler le suivant</button>
-          <button type="button" id="btn-start">Commencer</button>
-          <button type="button" id="btn-done">Terminer</button>
-          <button type="button" id="btn-absent" class="danger">Absent</button>
+          <button type="button" id="btn-next" class="btn btn-primary"><svg class="icon"><use href="#i-megaphone"/></svg>Appeler le suivant</button>
+          <button type="button" id="btn-start" class="btn btn-outline"><svg class="icon"><use href="#i-play"/></svg>Commencer</button>
+          <button type="button" id="btn-done" class="btn btn-outline"><svg class="icon"><use href="#i-check"/></svg>Terminer</button>
+          <button type="button" id="btn-absent" class="btn btn-danger-outline"><svg class="icon"><use href="#i-user-x"/></svg>Absent</button>
         </div>
         <p class="error" id="action-error" role="alert"></p>
       </section>
 
       <div class="two-col">
         <section class="card">
-          <h2>File d'attente</h2>
+          <div class="section-head"><h2>File d'attente</h2><span id="queue-count" class="chip chip-brand">0</span></div>
           <table>
             <thead><tr><th>Position</th><th>N°</th><th>Arrivé à</th><th>Attente est.</th></tr></thead>
             <tbody id="queue-body"></tbody>
           </table>
-          <p id="queue-empty" class="muted">Personne en attente.</p>
+          <p id="queue-empty" class="empty-row"><svg class="icon"><use href="#i-inbox"/></svg>Personne en attente.</p>
         </section>
         <section class="card">
-          <h2>Historique</h2>
+          <div class="section-head"><h2>Historique</h2>
+            <div class="filters" role="group" aria-label="Filtrer l'historique">
+              <button type="button" class="filter active" data-filter="all">Tous</button>
+              <button type="button" class="filter" data-filter="done">Terminés</button>
+              <button type="button" class="filter" data-filter="cancelled">Annulés</button>
+              <button type="button" class="filter" data-filter="absent">Absents</button>
+            </div>
+          </div>
           <table>
             <thead><tr><th>N°</th><th>Statut</th><th>Heure</th></tr></thead>
             <tbody id="history-body"></tbody>
           </table>
-          <p id="history-empty" class="muted">Aucun ticket traité.</p>
+          <p id="history-empty" class="empty-row"><svg class="icon"><use href="#i-inbox"/></svg>Aucun ticket traité.</p>
         </section>
       </div>
     </div>

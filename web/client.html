@@ -7,46 +7,110 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="client">
-  <header class="topbar">
-    <span class="brand">SmartQueue</span>
-    <span class="who"><span id="who"></span>
-      <span id="live" class="live off" title="Mises à jour en direct">●</span>
-      <button type="button" id="logout" class="link">Déconnexion</button></span>
-  </header>
-  <main>
-    <div id="alert" class="alert hidden" role="alert" aria-live="assertive">
-      <span id="alert-text"></span>
-      <button type="button" id="alert-close" class="link">OK</button>
-    </div>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V6l8-3 8 3v15"/><path d="M9 21v-5h6v5M8 8h.01M12 8h.01M16 8h.01M8 12h.01M12 12h.01M16 12h.01M2 21h20"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 13.5a6.5 6.5 0 0 1 4 6.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h11l-2 4 2 4H5"/></symbol>
+  </svg>
 
+  <header class="hero">
+    <nav class="topbar">
+      <a class="brand" href="client.html"><svg class="icon"><use href="#i-ticket"/></svg>SmartQueue</a>
+      <div class="who">
+        <span id="live" class="live off" title="Mises à jour en direct"><span class="dot"></span><span class="live-label">Hors ligne</span></span>
+        <span id="who" class="who-email"></span>
+        <button type="button" id="logout" class="btn btn-ghost btn-sm"><svg class="icon"><use href="#i-logout"/></svg><span>Déconnexion</span></button>
+      </div>
+    </nav>
+    <div class="hero-text hero-compact">
+      <h1>Bonjour 👋</h1>
+      <p>Choisissez un service, prenez votre ticket et suivez votre tour en direct.</p>
+    </div>
+    <svg class="wave" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0,50 C240,100 480,0 760,30 C1040,60 1240,80 1440,40 L1440,90 L0,90 Z"/></svg>
+  </header>
+
+  <div id="toast" class="toast hidden" role="alert" aria-live="assertive">
+    <span class="toast-icon"><svg class="icon"><use href="#i-bell"/></svg></span>
+    <span id="toast-text" class="toast-text"></span>
+    <button type="button" id="toast-close" class="toast-close" aria-label="Fermer"><svg class="icon"><use href="#i-x"/></svg></button>
+  </div>
+
+  <main class="overlap">
     <section>
-      <h2>Mes tickets</h2>
-      <p id="no-ticket" class="muted">Vous n'avez aucun ticket en cours.</p>
+      <div class="section-head">
+        <h2>Mes tickets</h2>
+      </div>
+      <div id="no-ticket" class="empty card">
+        <svg class="icon empty-icon"><use href="#i-ticket"/></svg>
+        <p>Vous n'avez aucun ticket en cours.<br><span class="muted">Choisissez un service ci-dessous.</span></p>
+      </div>
       <div id="tickets" class="ticket-grid"></div>
     </section>
 
-    <section class="card">
-      <h2>Prendre un ticket</h2>
-      <form id="take-form" class="row">
-        <select id="service-select" required aria-label="Service"></select>
-        <button type="submit" class="primary">Prendre un ticket</button>
-      </form>
+    <section>
+      <div class="section-head">
+        <h2>Prendre un ticket</h2>
+        <label class="search">
+          <svg class="icon"><use href="#i-search"/></svg>
+          <input type="search" id="service-search" placeholder="Rechercher un service" aria-label="Rechercher un service" maxlength="100">
+        </label>
+      </div>
       <p class="error" id="take-error" role="alert"></p>
-      <p class="muted small">Gardez cette page ouverte pour recevoir les alertes.</p>
+      <div id="services" class="service-grid"></div>
+      <p id="no-service" class="muted hidden">Aucun service ne correspond.</p>
+      <p class="hint"><svg class="icon"><use href="#i-bell"/></svg> Gardez cette page ouverte pour recevoir les alertes.</p>
     </section>
   </main>
+
   <template id="ticket-tpl">
     <article class="ticket">
-      <div class="ticket-service"></div>
-      <div class="ticket-number"></div>
-      <div class="ticket-status"></div>
+      <header class="ticket-head">
+        <span class="ticket-service-icon"><svg class="icon"><use href="#i-building"/></svg></span>
+        <span class="ticket-service"></span>
+        <span class="chip ticket-status"></span>
+      </header>
+      <div class="ticket-body">
+        <div class="ticket-number-wrap">
+          <small>Votre numéro</small>
+          <div class="ticket-number"></div>
+        </div>
+        <div class="turn-banner">
+          <svg class="icon"><use href="#i-flag"/></svg>
+          <span>C'est votre tour !<br><small>Présentez-vous au guichet</small></span>
+        </div>
+      </div>
+      <div class="progress-block">
+        <div class="progress"><div class="progress-bar"></div></div>
+        <div class="progress-label"></div>
+      </div>
       <dl class="ticket-stats">
         <div><dt>Position</dt><dd class="t-position"></dd></div>
         <div><dt>Devant vous</dt><dd class="t-ahead"></dd></div>
         <div><dt>Attente estimée</dt><dd class="t-wait"></dd></div>
       </dl>
-      <button type="button" class="danger t-cancel">Annuler le ticket</button>
-      <button type="button" class="link t-dismiss hidden">Retirer</button>
+      <div class="ticket-actions">
+        <button type="button" class="btn btn-danger-outline btn-sm t-cancel"><svg class="icon"><use href="#i-x"/></svg>Annuler le ticket</button>
+        <button type="button" class="btn btn-ghost-dark btn-sm t-dismiss hidden"><svg class="icon"><use href="#i-check"/></svg>Retirer</button>
+      </div>
+    </article>
+  </template>
+
+  <template id="service-tpl">
+    <article class="svc-card">
+      <span class="svc-icon"><svg class="icon"><use href="#i-building"/></svg></span>
+      <h3 class="svc-name"></h3>
+      <ul class="svc-meta">
+        <li><svg class="icon"><use href="#i-users"/></svg><span class="svc-waiting"></span></li>
+        <li><svg class="icon"><use href="#i-clock"/></svg><span class="svc-wait"></span></li>
+      </ul>
+      <button type="button" class="btn btn-primary btn-block svc-take"><svg class="icon"><use href="#i-ticket"/></svg><span>Prendre un ticket</span></button>
     </article>
   </template>
   <script src="app.js"></script>
