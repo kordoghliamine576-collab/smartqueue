@@ -14,7 +14,7 @@ CFLAGS   = -std=c99 -D_XOPEN_SOURCE=700 -Wall -Wextra -Werror -pedantic \
            -Ithird_party/civetweb
 # Third-party code is compiled with its own flags (warnings are not ours).
 TP_CFLAGS = -std=gnu99 $(OPT) -g $(SAN) -w -DNO_SSL -DNO_CGI -DUSE_WEBSOCKET \
-           -DNO_CACHING -Ithird_party/civetweb -Ithird_party/cjson
+           -Ithird_party/civetweb -Ithird_party/cjson
 LDFLAGS  = $(SAN)
 LDLIBS   = -lsqlite3 -lsodium -lpthread -ldl -lm
 
