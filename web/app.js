@@ -157,6 +157,7 @@ function initLogin() {
 function initClient() {
   const tickets = new Map();     /* id -> ticket json */
   const cards = new Map();       /* id -> DOM node */
+  let refreshTimer = null;
 
   function showAlert(text, strong) {
     setText($('alert-text'), text);
@@ -249,6 +250,8 @@ function initClient() {
   connectLive((msg) => {
     if (msg.type === 'ticket_update') {
       render(msg.ticket);
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(loadServices, 500);   /* waiting counts changed */
     } else if (msg.type === 'alert') {
       showAlert(msg.message, msg.level === 'your_turn');
     } else if (msg.type === 'services_changed') {
@@ -297,7 +300,8 @@ function initService(me) {
   function renderQueue(q) {
     setText($('title'), q.service.name);
     setText($('stat-waiting'), q.waiting.length);
-    setText($('stat-avg'), (Math.round(q.service.average_duration * 10) / 10).toString().replace('.', ','));
+    const avg = q.service.average_duration;
+    setText($('stat-avg'), avg > 0 && avg < 1 ? '< 1' : (Math.round(avg * 10) / 10).toString().replace('.', ','));
     setText($('stat-last'), q.service.last_number);
 
     current = q.current;

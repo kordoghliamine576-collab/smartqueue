@@ -78,7 +78,7 @@ button {
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
 button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
-button.link { border: none; background: none; color: var(--primary); padding: 0.2rem; }
+button.link { white-space: nowrap; border: none; background: none; color: var(--primary); padding: 0.2rem; }
 .error { color: var(--danger); min-height: 1.2em; margin: 0.5rem 0 0; }
 
 .row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
@@ -129,6 +129,7 @@ tr.status-done td:nth-child(2) { color: var(--ok); }
 tr.status-absent td:nth-child(2), tr.status-cancelled td:nth-child(2) { color: var(--danger); }
 
 @media (max-width: 720px) {
+  #who { display: none; }
   .two-col { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr 1fr 1fr; }
   .stat span { font-size: 1.25rem; }

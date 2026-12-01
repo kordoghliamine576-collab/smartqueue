@@ -260,14 +260,20 @@ sq_err routes_current_user(const struct mg_connection *conn, Db *db, User *out)
     return auth_session_user(db, token, now_s(), out);
 }
 
+/* Behind a reverse proxy (TRUST_PROXY=1) the client IP is the LAST entry of
+ * X-Forwarded-For: it is the one written by our own proxy, while earlier
+ * entries can be forged by the client. */
 static void client_ip(const struct mg_connection *conn, char *buf, size_t cap)
 {
-    const char *xff;
+    const char *xff, *p;
     size_t i;
 
     if (g_cfg->trust_proxy && (xff = mg_get_header(conn, "X-Forwarded-For")) != NULL) {
-        for (i = 0; i + 1 < cap && xff[i] && xff[i] != ',' && xff[i] != ' '; i++)
-            buf[i] = xff[i];
+        p = strrchr(xff, ',');
+        p = p ? p + 1 : xff;
+        while (*p == ' ') p++;
+        for (i = 0; i + 1 < cap && p[i] && p[i] != ' '; i++)
+            buf[i] = p[i];
         buf[i] = '\0';
         if (i > 0) return;
     }

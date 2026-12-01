@@ -1,0 +1,11 @@
+.git
+build
+build-asan
+smartqueue
+smartqueue-asan
+*.db
+*.db-wal
+*.db-shm
+backups
+docs
+tests
